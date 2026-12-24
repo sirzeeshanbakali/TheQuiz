@@ -1,0 +1,468 @@
+{
+  "subjects": [
+    {
+      "code": "FA1",
+      "name": "Recording Financial Transactions",
+      "questions": [
+        {
+          "question": "Which document does a seller send to a customer to request payment for goods supplied on credit?",
+          "options": [
+            "Purchase order",
+            "Delivery note",
+            "Sales invoice",
+            "Remittance advice"
+          ],
+          "answer": 2,
+          "explanation": "A sales invoice states what was supplied and how much is owed. A purchase order comes from the buyer, a delivery note accompanies the goods, and a remittance advice accompanies the payment."
+        },
+        {
+          "question": "A customer returns faulty goods that were bought on credit. Which document should the seller issue?",
+          "options": [
+            "Credit note",
+            "Debit note",
+            "Goods received note",
+            "Statement of account"
+          ],
+          "answer": 0,
+          "explanation": "A credit note reduces the amount the customer owes. A debit note is sent by the buyer to request a credit note."
+        },
+        {
+          "question": "Goods have a list price of $800. The customer gets a 10% trade discount and sales tax is 20%. What is the invoice total?",
+          "options": [
+            "$720",
+            "$880",
+            "$960",
+            "$864"
+          ],
+          "answer": 3,
+          "explanation": "Trade discount comes off first: $800 − $80 = $720. Sales tax is 20% × $720 = $144, so the total is $720 + $144 = $864."
+        },
+        {
+          "question": "A petty cash system uses an imprest of $150. Vouchers for the week total $87. How much is needed to restore the imprest?",
+          "options": [
+            "$63",
+            "$87",
+            "$150",
+            "$237"
+          ],
+          "answer": 1,
+          "explanation": "Under an imprest system, the top-up equals the amount spent. Cash left is $150 − $87 = $63, and adding $87 brings it back to $150."
+        },
+        {
+          "question": "A business has assets of $48,000 and liabilities of $17,500. What is its capital?",
+          "options": [
+            "$30,500",
+            "$48,000",
+            "$65,500",
+            "$17,500"
+          ],
+          "answer": 0,
+          "explanation": "Assets = capital + liabilities, so capital = $48,000 − $17,500 = $30,500."
+        },
+        {
+          "question": "In which book of prime entry are credit sales first recorded?",
+          "options": [
+            "Cash book",
+            "Journal",
+            "Purchases day book",
+            "Sales day book"
+          ],
+          "answer": 3,
+          "explanation": "The sales day book lists invoices sent to credit customers. Cash sales go in the cash book instead."
+        },
+        {
+          "question": "Ignoring sales tax, what is the double entry for buying goods for resale on credit?",
+          "options": [
+            "Debit trade payables, credit purchases",
+            "Debit purchases, credit cash",
+            "Debit purchases, credit trade payables",
+            "Debit trade receivables, credit purchases"
+          ],
+          "answer": 2,
+          "explanation": "Purchases are an expense, so they are debited. The amount owed to the supplier is a liability, so trade payables is credited."
+        },
+        {
+          "question": "A bank statement shows $2,400 in credit. Unpresented cheques are $650 and outstanding lodgements are $300. What is the cash book balance?",
+          "options": [
+            "$2,750",
+            "$2,050",
+            "$1,450",
+            "$3,350"
+          ],
+          "answer": 1,
+          "explanation": "Start from the bank statement, deduct unpresented cheques and add outstanding lodgements: $2,400 − $650 + $300 = $2,050."
+        },
+        {
+          "question": "An employee’s gross pay is $2,000. Income tax is $300, employee’s social security is $150 and employer’s social security is $180. What is the net pay?",
+          "options": [
+            "$1,370",
+            "$1,700",
+            "$1,550",
+            "$1,820"
+          ],
+          "answer": 2,
+          "explanation": "Only the employee’s deductions reduce net pay: $2,000 − $300 − $150 = $1,550. Employer’s social security is an extra cost to the business."
+        },
+        {
+          "question": "Which of these accounts normally has a debit balance?",
+          "options": [
+            "Drawings",
+            "Sales revenue",
+            "Capital",
+            "Trade payables"
+          ],
+          "answer": 0,
+          "explanation": "Drawings reduce the owner’s capital, so they carry a debit balance. Income, capital and liabilities normally have credit balances."
+        }
+      ]
+    },
+    {
+      "code": "MA1",
+      "name": "Management Information",
+      "questions": [
+        {
+          "question": "Which of these is NOT a quality of good management information?",
+          "options": [
+            "Relevant to its purpose",
+            "As detailed as possible",
+            "Available in time to be used",
+            "Accurate enough for its purpose"
+          ],
+          "answer": 1,
+          "explanation": "Good information has the right level of detail for its user. Too much detail hides the important points and costs more to produce."
+        },
+        {
+          "question": "A product has direct materials of $12,000, direct labour of $8,500, direct expenses of $1,500 and production overheads of $6,000. What is the prime cost?",
+          "options": [
+            "$20,500",
+            "$28,000",
+            "$14,500",
+            "$22,000"
+          ],
+          "answer": 3,
+          "explanation": "Prime cost is the total of all direct costs: $12,000 + $8,500 + $1,500 = $22,000. Production overheads are indirect, so they are left out."
+        },
+        {
+          "question": "Within the relevant range, what happens to fixed cost per unit as output rises?",
+          "options": [
+            "It falls",
+            "It rises",
+            "It stays the same",
+            "It falls to zero, then rises"
+          ],
+          "answer": 0,
+          "explanation": "Total fixed cost doesn’t change, so spreading it over more units lowers the cost per unit."
+        },
+        {
+          "question": "What is a cost centre?",
+          "options": [
+            "A unit of product or service to which costs are charged",
+            "A department responsible for costs, revenues and investment",
+            "A location, function or activity for which costs are collected",
+            "The office where invoices are paid"
+          ],
+          "answer": 2,
+          "explanation": "Costs are collected by cost centre before being charged to cost units. A department also responsible for revenue and investment is an investment centre."
+        },
+        {
+          "question": "Which is the most suitable cost unit for a hospital ward?",
+          "options": [
+            "Each nurse",
+            "Patient-day",
+            "Each ward",
+            "Square metre"
+          ],
+          "answer": 1,
+          "explanation": "A patient-day is a composite cost unit. It reflects both the number of patients and how long they stay, which together drive the ward’s costs."
+        },
+        {
+          "question": "An employee earns $12 an hour for a 40-hour week, with overtime paid at time and a half. What is the gross pay for a 45-hour week?",
+          "options": [
+            "$540",
+            "$810",
+            "$510",
+            "$570"
+          ],
+          "answer": 3,
+          "explanation": "Basic pay is 40 × $12 = $480. Overtime is 5 × $18 = $90. The total is $480 + $90 = $570."
+        },
+        {
+          "question": "Stores are running low on a material. Which document asks the purchasing department to order more?",
+          "options": [
+            "Purchase requisition",
+            "Goods received note",
+            "Materials returned note",
+            "Purchase invoice"
+          ],
+          "answer": 0,
+          "explanation": "A purchase requisition is an internal request to the purchasing department, which then sends a purchase order to the supplier."
+        },
+        {
+          "question": "The budgeted cost is $14,000 and the actual cost is $14,700. What is the variance as a percentage of budget?",
+          "options": [
+            "5% favourable",
+            "4.8% adverse",
+            "5% adverse",
+            "4.8% favourable"
+          ],
+          "answer": 2,
+          "explanation": "The variance is $700, and $700 ÷ $14,000 = 5%. Actual cost is higher than budget, so it is adverse."
+        },
+        {
+          "question": "Spreadsheet cell D2 contains =B2*$C$1. What will the formula be when it is copied to cell D3?",
+          "options": [
+            "=B2*$C$1",
+            "=B3*$C$1",
+            "=B3*$C$2",
+            "=C2*$C$1"
+          ],
+          "answer": 1,
+          "explanation": "B2 is a relative reference, so it moves down to B3. The dollar signs make $C$1 absolute, so it doesn’t change."
+        },
+        {
+          "question": "Which of these is an indirect cost for a furniture manufacturer?",
+          "options": [
+            "Wood used to make tables",
+            "Wages of assembly workers",
+            "Fabric used to cover chairs",
+            "Factory supervisor’s salary"
+          ],
+          "answer": 3,
+          "explanation": "The supervisor oversees all production, so the salary can’t be traced to one item of furniture. The other costs can be traced directly to units."
+        }
+      ]
+    },
+    {
+      "code": "FA2",
+      "name": "Maintaining Financial Records",
+      "questions": [
+        {
+          "question": "A machine cost $25,000 and has a residual value of $4,000 and a useful life of six years. What is the annual straight-line depreciation?",
+          "options": [
+            "$4,167",
+            "$3,500",
+            "$4,833",
+            "$3,000"
+          ],
+          "answer": 1,
+          "explanation": "Straight-line depreciation = (cost − residual value) ÷ useful life = ($25,000 − $4,000) ÷ 6 = $3,500."
+        },
+        {
+          "question": "An asset cost $20,000 and is depreciated at 20% a year on the reducing balance. What is the depreciation charge in year 2?",
+          "options": [
+            "$4,000",
+            "$2,560",
+            "$3,200",
+            "$7,200"
+          ],
+          "answer": 2,
+          "explanation": "Year 1 is 20% × $20,000 = $4,000, which leaves a carrying amount of $16,000. Year 2 is 20% × $16,000 = $3,200."
+        },
+        {
+          "question": "Electricity paid in the year was $4,200. Accruals were $300 at the start and $500 at the end of the year. What is the electricity expense for the year?",
+          "options": [
+            "$4,400",
+            "$4,000",
+            "$4,700",
+            "$5,000"
+          ],
+          "answer": 0,
+          "explanation": "Remove the opening accrual, which belongs to last year, and add the closing accrual: $4,200 − $300 + $500 = $4,400."
+        },
+        {
+          "question": "Insurance of $2,400 for 12 months was paid on 1 October 20X5. What is the prepayment at 31 December 20X5?",
+          "options": [
+            "$600",
+            "$1,200",
+            "$2,400",
+            "$1,800"
+          ],
+          "answer": 3,
+          "explanation": "Three months have been used by the year end, so nine months are prepaid: $2,400 × 9/12 = $1,800."
+        },
+        {
+          "question": "Equipment that cost $15,000, with accumulated depreciation of $9,000, is sold for $5,200. What is the result?",
+          "options": [
+            "Profit of $800",
+            "Loss of $800",
+            "Loss of $9,800",
+            "Profit of $5,200"
+          ],
+          "answer": 1,
+          "explanation": "The carrying amount is $15,000 − $9,000 = $6,000. Proceeds of $5,200 are $800 less than this, so there is a loss of $800."
+        },
+        {
+          "question": "An item of inventory cost $500. It can be sold for $520 after spending $60 on repairs. At what amount should it be valued?",
+          "options": [
+            "$500",
+            "$520",
+            "$580",
+            "$460"
+          ],
+          "answer": 3,
+          "explanation": "Inventory is valued at the lower of cost and net realisable value. NRV is $520 − $60 = $460, which is below the $500 cost."
+        },
+        {
+          "question": "Receivables are $40,000 before writing off a $2,000 irrecoverable debt. A 5% allowance is then needed, and the existing allowance is $1,500. What is the total expense for the year?",
+          "options": [
+            "$2,400",
+            "$3,900",
+            "$2,500",
+            "$400"
+          ],
+          "answer": 0,
+          "explanation": "The new allowance is 5% × ($40,000 − $2,000) = $1,900, an increase of $400. Adding the $2,000 written off gives $2,400."
+        },
+        {
+          "question": "Which of these is capital expenditure?",
+          "options": [
+            "Repainting the office",
+            "Annual service of a delivery van",
+            "Delivery and installation of a new machine",
+            "Replacing a broken window"
+          ],
+          "answer": 2,
+          "explanation": "Costs needed to bring a new non-current asset into use are part of its cost. The others maintain existing assets, so they are revenue expenditure."
+        },
+        {
+          "question": "Which error would NOT cause a trial balance to disagree?",
+          "options": [
+            "A payment entered only in the cash book",
+            "The cost of a van debited to motor expenses",
+            "A debit of $450 entered with a credit of $540",
+            "A sales account balance left out of the trial balance"
+          ],
+          "answer": 1,
+          "explanation": "Debiting a van to motor expenses is an error of principle. The wrong type of account is used, but debits still equal credits."
+        },
+        {
+          "question": "Ana and Ben share a profit of $60,000. Ana gets a salary of $12,000. Interest on capital is $2,000 for Ana and $4,000 for Ben. The rest is shared 2:1. What is Ben’s total share?",
+          "options": [
+            "$14,000",
+            "$20,000",
+            "$18,000",
+            "$42,000"
+          ],
+          "answer": 2,
+          "explanation": "The residual profit is $60,000 − $12,000 − $2,000 − $4,000 = $42,000. Ben gets one-third, $14,000, plus $4,000 interest = $18,000."
+        }
+      ]
+    },
+    {
+      "code": "MA2",
+      "name": "Managing Costs and Finance",
+      "questions": [
+        {
+          "question": "Total costs are $9,000 for 1,000 units and $12,200 for 1,800 units. Using the high-low method, what is the total fixed cost?",
+          "options": [
+            "$4,000",
+            "$3,200",
+            "$5,000",
+            "$9,000"
+          ],
+          "answer": 2,
+          "explanation": "Variable cost per unit is ($12,200 − $9,000) ÷ (1,800 − 1,000) = $4. Fixed cost is $9,000 − (1,000 × $4) = $5,000."
+        },
+        {
+          "question": "A product sells for $25 and has a variable cost of $15. Fixed costs are $40,000. What is the breakeven point?",
+          "options": [
+            "4,000 units",
+            "1,600 units",
+            "2,667 units",
+            "1,000 units"
+          ],
+          "answer": 0,
+          "explanation": "Contribution per unit is $25 − $15 = $10. Breakeven is $40,000 ÷ $10 = 4,000 units."
+        },
+        {
+          "question": "Budgeted sales are 5,000 units and the breakeven point is 4,000 units. What is the margin of safety as a percentage of budgeted sales?",
+          "options": [
+            "25%",
+            "80%",
+            "10%",
+            "20%"
+          ],
+          "answer": 3,
+          "explanation": "Margin of safety = (budgeted sales − breakeven sales) ÷ budgeted sales = 1,000 ÷ 5,000 = 20%."
+        },
+        {
+          "question": "Budgeted overheads were $90,000 for 15,000 labour hours. Actual overheads were $93,000 for 16,000 hours. What was the over- or under-absorption?",
+          "options": [
+            "$3,000 under-absorbed",
+            "$3,000 over-absorbed",
+            "$6,000 over-absorbed",
+            "$6,000 under-absorbed"
+          ],
+          "answer": 1,
+          "explanation": "The absorption rate is $90,000 ÷ 15,000 = $6 an hour. Absorbed overhead is 16,000 × $6 = $96,000, which is $3,000 more than the actual $93,000."
+        },
+        {
+          "question": "Annual demand is 9,000 units, the cost of placing an order is $50 and the annual holding cost is $10 per unit. What is the economic order quantity?",
+          "options": [
+            "300 units",
+            "212 units",
+            "900 units",
+            "450 units"
+          ],
+          "answer": 0,
+          "explanation": "EOQ = √(2 × ordering cost × demand ÷ holding cost) = √(2 × 50 × 9,000 ÷ 10) = √90,000 = 300 units."
+        },
+        {
+          "question": "Opening inventory is 100 units at $5. A further 200 units are received at $6, and then 150 units are issued. What is the value of the issue using FIFO?",
+          "options": [
+            "$850",
+            "$900",
+            "$750",
+            "$800"
+          ],
+          "answer": 3,
+          "explanation": "FIFO issues the oldest units first: 100 × $5 = $500, then 50 × $6 = $300, which gives $800."
+        },
+        {
+          "question": "Inventory rises by 500 units in a period. The fixed production overhead absorption rate is $4 a unit. How does absorption costing profit compare with marginal costing profit?",
+          "options": [
+            "$2,000 lower",
+            "The same",
+            "$2,000 higher",
+            "$500 higher"
+          ],
+          "answer": 2,
+          "explanation": "When inventory rises, absorption costing carries some fixed overhead forward in closing inventory. Profit is higher by 500 × $4 = $2,000."
+        },
+        {
+          "question": "Material is limited. Contribution and material per unit are: X $12 and 3 kg, Y $10 and 2 kg, Z $15 and 5 kg. In what order should they be made to maximise profit?",
+          "options": [
+            "Z, X, Y",
+            "Y, X, Z",
+            "X, Y, Z",
+            "Y, Z, X"
+          ],
+          "answer": 1,
+          "explanation": "Rank by contribution per kg of the limiting factor: Y is $10 ÷ 2 = $5, X is $12 ÷ 3 = $4 and Z is $15 ÷ 5 = $3."
+        },
+        {
+          "question": "A project costs $10,000 now and returns $6,000 at the end of each of the next two years. Discount factors at 10% are 0.909 and 0.826. What is the net present value?",
+          "options": [
+            "$2,000",
+            "−$410",
+            "$1,570",
+            "$410"
+          ],
+          "answer": 3,
+          "explanation": "The present value of the returns is $6,000 × (0.909 + 0.826) = $10,410. Subtracting the $10,000 cost gives an NPV of $410."
+        },
+        {
+          "question": "A process has an input of 1,000 kg and total costs of $9,500. Normal loss is 5% of input and has no scrap value. What is the cost per kg of good output?",
+          "options": [
+            "$9.50",
+            "$9.05",
+            "$10.00",
+            "$10.50"
+          ],
+          "answer": 2,
+          "explanation": "Expected output is 1,000 kg × 95% = 950 kg. Normal loss is absorbed by good output, so the cost is $9,500 ÷ 950 = $10.00 per kg."
+        }
+      ]
+    }
+  ]
+}
