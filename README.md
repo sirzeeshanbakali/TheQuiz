@@ -1,8 +1,35 @@
 # TheQuiz
 
-A mobile-friendly quiz for FA1, MA1, FA2 and MA2. It's plain HTML, CSS and JavaScript, with no build step and no login.
+A mobile-friendly quiz for FA1, MA1, FA2 and MA2. It's plain HTML, CSS and JavaScript, with no build step.
 
 Each quiz has 10 multiple-choice questions with 60 seconds per question, an explanation after each answer, and a final score with a review of wrong answers.
+
+With a free Firebase project connected, it also has:
+
+- a sign-up page for new people, and log in for everyone else
+- a leaderboard for each subject, showing each person's best result
+- a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
+
+If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works without accounts and those features stay hidden.
+
+## Turn on accounts, the leaderboard and the teacher panel
+
+1. Go to https://console.firebase.google.com and create a project. You don't need Google Analytics.
+2. **Turn on sign-up.** Open **Authentication → Get started → Sign-in method**, choose **Email/Password**, enable it and save.
+3. **Allow your site.** In **Authentication → Settings → Authorized domains**, add your GitHub Pages domain, for example `sirzeeshanbakali.github.io`.
+4. **Create the database.** Open **Firestore Database → Create database**, pick a location near your students and start in **production mode**.
+5. **Publish the rules.** In **Firestore Database → Rules**, replace everything with the contents of `firestore.rules`, then publish. Don't skip this: the rules are what stop students changing questions.
+6. **Connect the site.** In **Project settings → General → Your apps**, add a web app (`</>`). Copy its `firebaseConfig` values into `firebase-config.js`, replacing the ones there. These values are meant to be public.
+7. **Make yourself a teacher.** Sign up on your site, then open `teacher.html`. It shows your ID and the steps for adding it to a `teachers` collection in Firestore. Repeat for each teacher.
+
+You can see everyone who signed up in **Authentication → Users**.
+
+### Good to know
+
+- **Scores are checked in the student's browser.** The rules block impossible scores and changes to other people's results, but a student with programming skills could still fake their own score or look up answers. Use the leaderboard for motivation, not for grades.
+- **Names are visible** to everyone who has signed up. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → entries`.
+- **Sample questions fill gaps.** A subject uses the samples in `questions.json` until it has 10 teacher questions.
+- **PDFs need real text.** Scans and photos can't be read. The PDF is read in the teacher's browser and isn't uploaded.
 
 ## Publish on GitHub Pages
 
@@ -18,9 +45,9 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
-## Edit the questions
+## Edit the sample questions
 
-All questions are in `questions.json`, grouped by subject:
+The sample questions are in `questions.json`, grouped by subject:
 
 ```json
 {
@@ -31,8 +58,8 @@ All questions are in `questions.json`, grouped by subject:
 }
 ```
 
-`answer` is the position of the correct option, **counting from 0**, so `2` means "Third".
+`answer` is the position of the correct option, **counting from 0**, so `2` means "Third". For a question with two correct answers, use a list, such as `[0, 2]`.
 
-Questions appear in random order. If a subject has more than 10, each quiz picks 10 at random. To add a subject, add another entry to `subjects` with a `code`, `name` and `questions`.
+Questions appear in random order. If a subject has more than 10, each quiz picks 10 at random.
 
 The sample questions are for practice and aren't official exam questions.

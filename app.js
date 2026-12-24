@@ -5,27 +5,9 @@ const SECONDS_PER_QUESTION = 60;
 const LOW_TIME_SECONDS = 10;
 
 const app = document.getElementById('app');
-let subjects = [];
-let quiz = null; // { subject, questions, index, answers }
+let samples = {}; // subject code → sample questions from questions.json
+let quiz = null; // { subject, questions, index, results: [{ question, choice, right }], seconds }
 let timerId = null;
-
-/** Create an element. Text is always inserted as text, never parsed as HTML. */
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value);
-  }
-  node.append(...children);
-  return node;
-}
-
-/** Swap the screen, then move focus to its heading for screen-reader users. */
-function show(...nodes) {
-  app.replaceChildren(...nodes);
-  window.scrollTo(0, 0);
-  app.querySelector('[tabindex="-1"]')?.focus({ preventScroll: true });
-}
 
 function shuffle(items) {
   const copy = [...items];
@@ -41,30 +23,154 @@ function stopTimer() {
   timerId = null;
 }
 
-function showHome() {
+/** The first screen: sign-up for new visitors, subjects for everyone else. */
+function showStart() {
   stopTimer();
   quiz = null;
+  if (!backend.enabled) showHome();
+  else if (!backend.user) showAuth(localStorage.getItem('hasAccount') ? 'login' : 'signup');
+  else if (!backend.user.name) showNameForm();
+  else showHome();
+}
+
+function nameInput() {
+  return el('input', { type: 'text', autocomplete: 'nickname', required: true, minlength: 2, maxlength: 40 });
+}
+
+/** Submit a form through an async action, showing any problem above the button. */
+function authForm(fields, buttonLabel, busyLabel, action) {
+  const problem = el('p', { class: 'bad', role: 'alert' });
+  const submit = el('button', { class: 'primary wide', type: 'submit' }, buttonLabel);
+  return el('form', {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      problem.textContent = '';
+      try {
+        await busy(submit, busyLabel, action);
+      } catch (error) {
+        // The account can exist even if saving the name failed.
+        if (backend.user && !backend.user.name) showNameForm();
+        const target = document.querySelector('form [role="alert"]') ?? problem;
+        target.textContent = error.friendly ?? errorMessage(error);
+      }
+    },
+  }, ...fields, problem, submit);
+}
+
+function cleanName(input) {
+  const name = input.value.trim().replace(/\s+/g, ' ');
+  if (name.length < 2) throw Object.assign(new Error('Name too short'), { friendly: 'Enter a name with at least 2 characters.' });
+  return name;
+}
+
+function enter() {
+  localStorage.setItem('hasAccount', '1');
+  showStart();
+}
+
+function showAuth(mode) {
+  const signup = mode === 'signup';
+  const name = nameInput();
+  const email = el('input', { type: 'email', autocomplete: 'email', required: true });
+  const password = el('input', { type: 'password', autocomplete: signup ? 'new-password' : 'current-password', required: true, minlength: signup ? 6 : null });
+  const note = el('p', { role: 'status' });
+
+  const fields = [field('Email', email), field('Password', password, signup ? 'At least 6 characters.' : null)];
+  if (signup) fields.unshift(field('Name', name, 'Other students see this on the leaderboard.'));
+
+  const form = signup
+    ? authForm(fields, 'Sign up', 'Signing up…', async () => {
+      await backend.signUp(cleanName(name), email.value.trim(), password.value);
+      enter();
+    })
+    : authForm(fields, 'Log in', 'Logging in…', async () => {
+      await backend.logIn(email.value.trim(), password.value);
+      enter();
+    });
+
+  const forgot = el('button', {
+    class: 'link', type: 'button',
+    onclick: async () => {
+      if (!email.reportValidity()) return;
+      try {
+        await busy(forgot, 'Sending…', () => backend.resetPassword(email.value.trim()));
+        note.textContent = 'If that email has an account, a reset link is on its way. Check your spam folder too.';
+      } catch (error) {
+        note.textContent = errorMessage(error);
+      }
+    },
+  }, 'Forgot your password?');
+
   show(
+    el('h1', { tabindex: '-1' }, signup ? 'Create your account' : 'Log in'),
+    el('p', { class: 'intro' }, signup
+      ? 'Sign up to take timed quizzes in FA1, MA1, FA2 and MA2 and join the leaderboard.'
+      : 'Welcome back.'),
+    form,
+    el('div', { class: 'below' },
+      el('button', { class: 'link', type: 'button', onclick: () => showAuth(signup ? 'login' : 'signup') },
+        signup ? 'I already have an account' : 'I’m new here'),
+      ...(signup ? [] : [forgot])),
+    note
+  );
+}
+
+function showNameForm() {
+  const name = nameInput();
+  show(
+    el('h1', { tabindex: '-1' }, 'One last step'),
+    el('p', { class: 'intro' }, 'Your account is ready. Add your name to finish.'),
+    authForm([field('Name', name, 'Other students see this on the leaderboard.')], 'Save name', 'Saving…', async () => {
+      await backend.saveName(cleanName(name));
+      enter();
+    }));
+}
+
+function showHome(problem = '') {
+  const { user } = backend;
+  const nav = user ? [el('nav', { class: 'account' },
+    el('span', { class: 'who' }, user.name),
+    ...(user.teacher ? [el('a', { class: 'link', href: 'teacher.html' }, 'Teacher panel')] : []),
+    el('button', { class: 'link', type: 'button', onclick: async () => { await backend.logOut(); showStart(); } }, 'Log out'))] : [];
+  show(
+    ...nav,
     el('h1', { tabindex: '-1' }, 'Pick a subject'),
     el('p', { class: 'intro' },
       `${QUESTIONS_PER_QUIZ} questions, ${SECONDS_PER_QUESTION} seconds each. You’ll see an explanation after every answer.`),
-    el('ul', { class: 'subjects' }, ...subjects.map((subject) =>
+    el('p', { class: 'bad', role: 'alert' }, problem),
+    el('ul', { class: 'subjects' }, ...SUBJECTS.map((subject) =>
       el('li', {},
         el('button', { class: 'subject', type: 'button', onclick: () => startQuiz(subject) },
           el('b', {}, subject.code),
           el('span', {}, subject.name),
-          el('span', { 'aria-hidden': 'true' }, '→')))))
+          el('span', { 'aria-hidden': 'true' }, '→'))))),
+    ...(user ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(SUBJECTS[0]) }, 'Leaderboard')] : [])
   );
 }
 
-function startQuiz(subject) {
-  quiz = {
-    subject,
-    questions: shuffle(subject.questions).slice(0, QUESTIONS_PER_QUIZ),
-    index: 0,
-    answers: [], // chosen option index, or null when time ran out
-  };
+/** Teacher questions come first; samples only fill the gap up to ten. */
+async function pickQuestions(code) {
+  const added = backend.enabled ? shuffle(await backend.questions(code)) : [];
+  const picked = added.slice(0, QUESTIONS_PER_QUIZ);
+  const gap = QUESTIONS_PER_QUIZ - picked.length;
+  return shuffle([...picked, ...shuffle(samples[code] ?? []).slice(0, gap)]);
+}
+
+async function startQuiz(subject) {
+  show(el('p', { tabindex: '-1' }, 'Loading questions…'));
+  let questions;
+  try {
+    questions = await pickQuestions(subject.code);
+  } catch (error) {
+    showHome(errorMessage(error));
+    return;
+  }
+  quiz = { subject, questions, index: 0, results: [], seconds: 0 };
   showQuestion();
+}
+
+function sameAnswers(a, b) {
+  return a.length === b.length && a.every((value) => b.includes(value));
 }
 
 function showQuestion() {
@@ -76,19 +182,24 @@ function showQuestion() {
   const seconds = el('span', { class: 'seconds', role: 'timer', 'aria-label': 'Time left' });
   const clock = el('div', { class: 'clock' }, el('div', { class: 'track', 'aria-hidden': 'true' }, fill), seconds);
   const feedback = el('div', { class: 'feedback', role: 'status' });
+  const needed = question.answers.length;
+  const several = needed > 1;
+  const selected = new Set();
   const buttons = question.options.map((option, i) =>
-    el('button', { class: 'option', type: 'button', onclick: () => answer(i) },
+    el('button', { class: 'option', type: 'button', 'aria-pressed': several && 'false', onclick: () => (several ? toggle(i) : answer([i])) },
       el('span', { class: 'letter' }, 'ABCDEF'[i]),
       el('span', {}, option)));
-  const options = el('div', { class: 'options' }, ...buttons);
+  const check = el('button', { class: 'primary wide', type: 'button', disabled: true, onclick: () => answer([...selected]) }, 'Check answer');
 
   show(
     el('div', { class: 'bar' },
       el('span', {}, el('b', {}, subject.code), ` · Question ${index + 1} of ${questions.length}`),
-      el('button', { class: 'quit', type: 'button', onclick: quit }, 'Quit')),
+      el('button', { class: 'link', type: 'button', onclick: quit }, 'Quit')),
     clock,
     el('h2', { tabindex: '-1' }, question.question),
-    options,
+    ...(several ? [el('p', { class: 'choose' }, 'Choose two answers.')] : []),
+    el('div', { class: 'options' }, ...buttons),
+    ...(several ? [check] : []),
     feedback
   );
 
@@ -104,25 +215,38 @@ function showQuestion() {
     if (left === 0) answer(null);
   }
 
+  function toggle(i) {
+    if (selected.has(i)) selected.delete(i);
+    else if (selected.size < needed) selected.add(i);
+    buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(selected.has(j))));
+    check.disabled = selected.size !== needed;
+  }
+
+  /** choice is a list of option positions, or null when time ran out. */
   function answer(choice) {
     if (answered) return;
     // A tap can arrive before the tick that would have ended the question.
     if (Date.now() >= deadline) choice = null;
     answered = true;
     stopTimer();
-    quiz.answers.push(choice);
+    check.remove();
 
-    const right = choice === question.answer;
+    const right = choice !== null && sameAnswers(choice, question.answers);
+    quiz.results.push({ question, choice, right });
+    quiz.seconds += Math.min(SECONDS_PER_QUESTION, SECONDS_PER_QUESTION - (deadline - Date.now()) / 1000);
+
     buttons.forEach((button, i) => {
       button.disabled = true;
-      if (i === question.answer) mark(button, 'correct', 'Correct');
-      else if (i === choice) mark(button, 'wrong', 'Your answer');
+      button.removeAttribute('aria-pressed');
+      const chosen = choice?.includes(i);
+      if (question.answers.includes(i)) mark(button, 'correct', several && chosen ? 'Correct, yours' : 'Correct');
+      else if (chosen) mark(button, 'wrong', 'Your answer');
     });
 
     const verdict = right ? 'Correct' : choice === null ? 'Time’s up' : 'Not quite';
     feedback.append(
       el('h3', { class: right ? 'good' : 'bad' }, verdict),
-      el('p', {}, question.explanation));
+      el('p', {}, question.explanation || 'There’s no explanation for this question yet.'));
 
     const last = index + 1 === questions.length;
     const next = el('button', { class: 'primary next', type: 'button', onclick: advance },
@@ -148,16 +272,20 @@ function advance() {
 }
 
 function quit() {
-  if (confirm('Quit this quiz? Your answers will be lost.')) showHome();
+  if (confirm('Quit this quiz? Your answers will be lost.')) showStart();
+}
+
+function optionList(question, choice) {
+  return choice.map((i) => question.options[i]).join('; ');
 }
 
 function showResults() {
   stopTimer();
-  const { subject, questions, answers } = quiz;
-  const missed = questions
-    .map((question, i) => ({ question, choice: answers[i] }))
-    .filter(({ question, choice }) => choice !== question.answer);
-  const score = questions.length - missed.length;
+  const { subject, questions, results } = quiz;
+  const seconds = Math.min(600, Math.round(quiz.seconds));
+  const missed = results.filter(({ right }) => !right);
+  const score = results.length - missed.length;
+  const saved = el('div', { role: 'status' });
 
   show(
     el('h1', { tabindex: '-1' }, `${subject.code} results`),
@@ -167,9 +295,11 @@ function showResults() {
     el('p', { class: 'muted' }, missed.length
       ? `You got ${Math.round((score / questions.length) * 100)}%. Go over the ones you missed below.`
       : 'Full marks. There’s nothing to review.'),
+    saved,
     el('div', { class: 'actions' },
       el('button', { class: 'primary', type: 'button', onclick: () => startQuiz(subject) }, 'Try again'),
-      el('button', { class: 'secondary', type: 'button', onclick: showHome }, 'Choose a subject')),
+      ...(backend.enabled ? [el('button', { class: 'secondary', type: 'button', onclick: () => showLeaderboard(subject) }, 'Leaderboard')] : []),
+      el('button', { class: 'secondary', type: 'button', onclick: showStart }, 'Choose a subject')),
     ...(missed.length ? [
       el('h2', {}, `Wrong answers (${missed.length})`),
       el('ol', { class: 'review' }, ...missed.map(({ question, choice }) =>
@@ -177,27 +307,84 @@ function showResults() {
           el('h3', {}, question.question),
           el('dl', {},
             el('dt', {}, 'You'),
-            el('dd', { class: 'bad' }, choice === null ? 'Ran out of time' : question.options[choice]),
+            el('dd', { class: 'bad' }, choice === null ? 'Ran out of time' : optionList(question, choice)),
             el('dt', {}, 'Correct'),
-            el('dd', { class: 'good' }, question.options[question.answer])),
+            el('dd', { class: 'good' }, optionList(question, question.answers))),
           el('p', {}, question.explanation)))),
     ] : [])
   );
+  if (backend.enabled) saveScore();
+
+  async function saveScore() {
+    saved.replaceChildren(el('p', { class: 'muted' }, 'Saving your score…'));
+    try {
+      const best = await backend.saveScore(subject.code, score, seconds);
+      saved.replaceChildren(el('p', { class: 'muted' }, best
+        ? 'Saved to the leaderboard as your best result.'
+        : 'Your earlier best stays on the leaderboard.'));
+    } catch (error) {
+      saved.replaceChildren(
+        el('p', { class: 'bad' }, `Your score wasn’t saved. ${errorMessage(error)}`),
+        el('button', { class: 'link', type: 'button', onclick: saveScore }, 'Save score again'));
+    }
+  }
+}
+
+function formatTime(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+async function showLeaderboard(subject) {
+  const body = el('div', { role: 'status' }, el('p', { class: 'muted' }, 'Loading…'));
+  show(
+    el('div', { class: 'bar' },
+      el('h1', { tabindex: '-1' }, 'Leaderboard'),
+      el('button', { class: 'link', type: 'button', onclick: showStart }, 'Subjects')),
+    el('p', { class: 'intro' }, 'Everyone’s best result. Ties go to the fastest time.'),
+    el('div', { class: 'tabs' }, ...SUBJECTS.map((item) =>
+      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showLeaderboard(item) }, item.code))),
+    body
+  );
+  try {
+    const { top, mine } = await backend.leaderboard(subject.code);
+    if (!top.length) {
+      body.replaceChildren(el('p', {}, `No ${subject.code} results yet. Take the quiz to be first.`));
+      return;
+    }
+    const listed = top.some((entry) => entry.uid === backend.user.uid);
+    body.replaceChildren(
+      el('table', { class: 'board' },
+        el('thead', {}, el('tr', {}, ...['#', 'Name', 'Score', 'Time'].map((text) => el('th', { scope: 'col' }, text)))),
+        el('tbody', {}, ...top.map((entry, i) => {
+          const me = entry.uid === backend.user.uid;
+          return el('tr', { class: me && 'me' },
+            el('td', {}, String(i + 1)),
+            el('td', {}, me ? `${entry.name} (you)` : entry.name),
+            el('td', {}, `${entry.score}/10`),
+            el('td', {}, formatTime(entry.seconds)));
+        }))),
+      ...(mine && !listed ? [el('p', { class: 'muted' }, `Your best is ${mine.score}/10 in ${formatTime(mine.seconds)}. The top 20 are shown.`)] : []));
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+  }
 }
 
 async function init() {
   try {
     const response = await fetch('questions.json');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    subjects = (await response.json()).subjects;
-    showHome();
+    for (const { code, questions } of (await response.json()).subjects) {
+      samples[code] = questions.map((question) => ({ ...question, answers: [question.answer].flat() }));
+    }
+    await backend.start();
+    showStart();
   } catch (error) {
-    console.error('Could not load questions.json:', error);
+    console.error('Could not start:', error);
     show(
-      el('h1', { tabindex: '-1' }, 'Questions didn’t load'),
+      el('h1', { tabindex: '-1' }, 'TheQuiz didn’t load'),
       el('p', { class: 'intro' }, location.protocol === 'file:'
         ? 'Browsers block this page from reading questions.json when it’s opened as a file. Run it from a local web server instead (see the README).'
-        : 'Check your connection, then try again.'),
+        : error.code === 'permission-denied' ? errorMessage(error) : 'Check your connection, then try again.'),
       el('button', { class: 'primary', type: 'button', onclick: () => location.reload() }, 'Try again'));
   }
 }

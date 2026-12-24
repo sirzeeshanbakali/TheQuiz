@@ -60,7 +60,7 @@ button {
   cursor: pointer;
   touch-action: manipulation;
 }
-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* Home */
 .intro { margin: 0.5rem 0 1.75rem; color: var(--muted); }
@@ -84,15 +84,6 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* Quiz */
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-.quit {
-  min-height: 2.75rem;
-  padding: 0 0.75rem;
-  margin-right: -0.75rem;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  text-decoration: underline;
-}
 .clock { display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0 1.5rem; }
 .track { flex: 1; height: 0.5rem; border-radius: 1rem; background: var(--rule); overflow: hidden; }
 .fill { height: 100%; background: var(--accent); transform-origin: left; }
@@ -116,6 +107,9 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .option > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .letter { font-weight: 700; color: var(--muted); }
 .tag { font-size: 0.875rem; font-weight: 700; }
+.option[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.option[aria-pressed="true"] .letter { color: var(--accent); }
+.choose { margin-top: 0.5rem; color: var(--muted); }
 @media (hover: hover) { .option:enabled:hover { border-color: var(--accent); } }
 .option:disabled { cursor: default; color: inherit; opacity: 1; }
 .option.correct { border-color: var(--good); background: var(--good-bg); }
@@ -138,6 +132,8 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .primary { background: var(--accent); color: var(--on-accent); }
 .secondary { background: none; color: var(--accent); }
 .next { width: 100%; scroll-margin-bottom: 1rem; }
+.wide { width: 100%; }
+.primary:disabled, .secondary:disabled { opacity: 0.5; cursor: default; }
 
 /* Results: the score is ruled off like the total of an account */
 .total {
@@ -158,3 +154,84 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .review dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0 0 0.75rem; }
 .review dt { color: var(--muted); }
 .review dd { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+
+/* Links and account bar */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.link:disabled { color: var(--muted); }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin: -0.75rem 0 1rem; }
+.who { flex: 1; min-width: 6rem; font-weight: 700; overflow-wrap: anywhere; }
+.subjects + .wide { margin-top: 1.5rem; }
+
+/* Forms */
+.field { margin-bottom: 1.125rem; }
+.field label, fieldset legend { display: block; margin-bottom: 0.375rem; padding: 0; font-weight: 700; }
+.hint { margin-top: 0.25rem; color: var(--muted); font-size: 0.9375rem; }
+input, select, textarea { font: inherit; color: inherit; }
+input[type="text"], input[type="email"], input[type="password"], input[type="file"], select, textarea {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.625rem 0.75rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+textarea { display: block; resize: vertical; field-sizing: content; min-height: 5rem; }
+form [role="alert"]:not(:empty), .problem:not(:empty) { margin-bottom: 1rem; }
+.below { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 0.75rem; }
+fieldset { min-width: 0; margin: 0 0 1.125rem; padding: 0; border: 0; }
+
+/* Tabs and segmented choices */
+.tabs { display: flex; gap: 0.375rem; margin-bottom: 1.25rem; }
+.tabs button {
+  flex: 1 1 0;
+  min-width: min-content;
+  min-height: 2.75rem;
+  padding: 0.375rem;
+  border: 1.5px solid var(--rule);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.tabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+
+/* Leaderboard */
+.board { width: 100%; margin-bottom: 1rem; border-collapse: collapse; }
+.board th { color: var(--muted); font-size: 0.9375rem; text-align: left; border-bottom: 2px solid var(--ink); }
+.board th, .board td { padding: 0.625rem 0.375rem; vertical-align: top; }
+.board td { border-bottom: 1px solid var(--rule); }
+.board td:nth-child(2) { width: 100%; overflow-wrap: anywhere; }
+.board :is(th, td):nth-child(n + 3) { text-align: right; }
+.board .me { background: var(--good-bg); font-weight: 700; }
+
+/* Teacher panel */
+.answer-row { display: grid; grid-template-columns: 2.75rem 1fr auto; align-items: center; margin-bottom: 0.5rem; }
+.answer-row .pick { display: grid; place-items: center start; min-height: 3rem; margin: 0; }
+.answer-row .pick input { width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--accent); }
+.answer-row > span { min-height: 3rem; display: flex; align-items: center; }
+.icon { width: 2.75rem; min-height: 3rem; border: 0; background: none; color: var(--muted); font-size: 1.25rem; }
+.items { list-style: none; margin: 0 0 1.5rem; padding: 0; }
+.items > li { padding: 1rem 0; border-top: 1px solid var(--rule); }
+.items .row { display: flex; gap: 1.25rem; }
+.danger { color: var(--bad); }
+.status { font-size: 0.9375rem; font-weight: 700; }
+.sticky { position: sticky; bottom: 0; padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom)); background: var(--bg); }
+code { overflow-wrap: anywhere; user-select: all; }
+.steps { padding-left: 1.25rem; }
+.example { overflow-x: auto; margin: 0.75rem 0; padding: 1rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: var(--surface); font-size: 0.875rem; }
+.items h3 { font-size: 1.0625rem; margin-bottom: 0.25rem; overflow-wrap: anywhere; text-wrap: wrap; }
+[hidden] { display: none; }
+.panel, h1 + [role="status"] + .field { margin-top: 1.25rem; }
+fieldset .tabs { margin-bottom: 0; }
+fieldset .hint { margin: 0 0 0.5rem; }
+.hint + .items { margin-top: 1rem; }

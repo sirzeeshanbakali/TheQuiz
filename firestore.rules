@@ -1,0 +1,81 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isTeacher() {
+      return signedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+    }
+
+    function validSubject(subject) {
+      return subject in ['FA1', 'MA1', 'FA2', 'MA2'];
+    }
+
+    // Each person's display name. Only they can read it here.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // Teachers are added by hand in the Firebase console, never from the site.
+    match /teachers/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    function validAnswer(answer, options) {
+      return answer is int && answer >= 0 && answer < options.size();
+    }
+
+    function validQuestion(q) {
+      return q.keys().hasOnly(['subject', 'type', 'question', 'options', 'answers', 'explanation', 'updatedAt'])
+        && validSubject(q.subject)
+        && q.question is string && q.question.size() > 0 && q.question.size() <= 2000
+        && q.explanation is string && q.explanation.size() <= 3000
+        && q.options is list && q.options.size() >= 2 && q.options.size() <= 6
+        && q.answers is list
+        && q.updatedAt == request.time
+        && (
+          (q.type == 'single' && q.answers.size() == 1 && validAnswer(q.answers[0], q.options))
+          || (q.type == 'truefalse' && q.options == ['True', 'False']
+            && q.answers.size() == 1 && validAnswer(q.answers[0], q.options))
+          || (q.type == 'multi' && q.options.size() >= 3 && q.answers.size() == 2
+            && validAnswer(q.answers[0], q.options) && validAnswer(q.answers[1], q.options)
+            && q.answers[0] < q.answers[1])
+        );
+    }
+
+    match /questions/{id} {
+      allow read: if signedIn();
+      allow create, update: if isTeacher() && validQuestion(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // One entry per person per subject, holding their best result.
+    // rank sorts by score, then by the fastest total time.
+    function validEntry(entry) {
+      return entry.keys().hasOnly(['name', 'score', 'seconds', 'rank', 'updatedAt'])
+        && entry.name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && entry.score is int && entry.score >= 0 && entry.score <= 10
+        && entry.seconds is int && entry.seconds >= 0 && entry.seconds <= 600
+        && entry.rank == entry.score * 1000 + 600 - entry.seconds
+        && entry.updatedAt == request.time;
+    }
+
+    match /leaderboards/{subject}/entries/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && validSubject(subject) && validEntry(request.resource.data);
+      allow update: if signedIn() && request.auth.uid == uid
+        && validSubject(subject) && validEntry(request.resource.data)
+        && request.resource.data.rank > resource.data.rank;
+    }
+  }
+}
