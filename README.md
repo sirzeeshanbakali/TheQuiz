@@ -10,7 +10,7 @@ With a free Firebase project connected, it also has:
 - a leaderboard for each subject, showing each person's best result
 - a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
 
-Until you connect Firebase, the quiz works without accounts and those features stay hidden.
+If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works without accounts and those features stay hidden.
 
 ## Turn on accounts, the leaderboard and the teacher panel
 
@@ -19,7 +19,7 @@ Until you connect Firebase, the quiz works without accounts and those features s
 3. **Allow your site.** In **Authentication → Settings → Authorized domains**, add your GitHub Pages domain, for example `sirzeeshanbakali.github.io`.
 4. **Create the database.** Open **Firestore Database → Create database**, pick a location near your students and start in **production mode**.
 5. **Publish the rules.** In **Firestore Database → Rules**, replace everything with the contents of `firestore.rules`, then publish. Don't skip this: the rules are what stop students changing questions.
-6. **Connect the site.** In **Project settings → General → Your apps**, add a web app (`</>`). Copy its `firebaseConfig` values into `firebase-config.js`, in the form shown there. These values are meant to be public.
+6. **Connect the site.** In **Project settings → General → Your apps**, add a web app (`</>`). Copy its `firebaseConfig` values into `firebase-config.js`, replacing the ones there. These values are meant to be public.
 7. **Make yourself a teacher.** Sign up on your site, then open `teacher.html`. It shows your ID and the steps for adding it to a `teachers` collection in Firestore. Repeat for each teacher.
 
 You can see everyone who signed up in **Authentication → Users**.
