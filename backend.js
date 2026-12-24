@@ -1,0 +1,164 @@
+'use strict';
+
+const SUBJECTS = [
+  { code: 'FA1', name: 'Recording Financial Transactions' },
+  { code: 'MA1', name: 'Management Information' },
+  { code: 'FA2', name: 'Maintaining Financial Records' },
+  { code: 'MA2', name: 'Managing Costs and Finance' },
+];
+
+/** Accounts, questions and leaderboards, stored in Firebase. */
+const backend = {
+  enabled: Boolean(window.FIREBASE_CONFIG),
+  user: null, // { uid, name, teacher }; name is null until sign-up is finished
+  cache: new Map(), // subject code → questions, to save repeat downloads
+
+  async start() {
+    if (!this.enabled) return;
+    for (const part of ['app', 'auth', 'firestore']) await loadScript(`vendor/firebase-${part}-compat.js`);
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    this.auth = firebase.auth();
+    this.db = firebase.firestore();
+    const local = window.FIREBASE_EMULATORS; // for testing on your own computer
+    if (local) {
+      this.auth.useEmulator(local.auth);
+      this.db.useEmulator(local.firestoreHost, local.firestorePort);
+    }
+    const account = await inTime(new Promise((resolve, reject) => {
+      const stop = this.auth.onAuthStateChanged((user) => { stop(); resolve(user); }, reject);
+    }));
+    if (account) await this.loadUser(account);
+  },
+
+  async loadUser(account) {
+    const [profile, teacher] = await inTime(Promise.all([
+      this.db.doc(`users/${account.uid}`).get(),
+      this.db.doc(`teachers/${account.uid}`).get(),
+    ]));
+    this.user = { uid: account.uid, name: profile.data()?.name ?? null, teacher: teacher.exists };
+  },
+
+  async signUp(name, email, password) {
+    const { user } = await inTime(this.auth.createUserWithEmailAndPassword(email, password));
+    this.user = { uid: user.uid, name: null, teacher: false };
+    await this.saveName(name);
+  },
+
+  async saveName(name) {
+    await inTime(this.db.doc(`users/${this.user.uid}`).set({ name, createdAt: now() }));
+    this.user.name = name;
+  },
+
+  async logIn(email, password) {
+    const { user } = await inTime(this.auth.signInWithEmailAndPassword(email, password));
+    await this.loadUser(user);
+  },
+
+  resetPassword(email) {
+    return inTime(this.auth.sendPasswordResetEmail(email));
+  },
+
+  async logOut() {
+    await this.auth.signOut();
+    this.user = null;
+    this.cache.clear();
+  },
+
+  /** Questions added by teachers for one subject, newest first. */
+  async questions(subject) {
+    if (!this.cache.has(subject)) {
+      // Asking the server directly means being offline is an error, not an empty list.
+      const found = await inTime(this.db.collection('questions').where('subject', '==', subject).get({ source: 'server' }));
+      this.cache.set(subject, found.docs
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis()));
+    }
+    return this.cache.get(subject);
+  },
+
+  newQuestionId() {
+    return this.db.collection('questions').doc().id;
+  },
+
+  /** Save questions by id, so retrying after a lost connection can't duplicate them. */
+  async saveQuestions(questions) {
+    const batch = this.db.batch();
+    for (const { id, subject, type, question, options, answers, explanation } of questions) {
+      batch.set(this.db.doc(`questions/${id}`), { subject, type, question, options, answers, explanation, updatedAt: now() });
+    }
+    try {
+      await inTime(batch.commit());
+    } finally {
+      this.cache.clear();
+    }
+  },
+
+  async deleteQuestion(id) {
+    try {
+      await inTime(this.db.doc(`questions/${id}`).delete());
+    } finally {
+      this.cache.clear();
+    }
+  },
+
+  /** Save a result if it beats this person's best. Returns whether it did. */
+  async saveScore(subject, score, seconds) {
+    const ref = this.db.doc(`leaderboards/${subject}/entries/${this.user.uid}`);
+    const rank = score * 1000 + 600 - seconds;
+    const best = await inTime(ref.get({ source: 'server' }));
+    if (best.exists && best.data().rank >= rank) return false;
+    await inTime(ref.set({ name: this.user.name, score, seconds, rank, updatedAt: now() }));
+    return true;
+  },
+
+  /** The top 20, plus this person's own entry (null if they have none). */
+  async leaderboard(subject) {
+    const entries = this.db.collection(`leaderboards/${subject}/entries`);
+    const [top, mine] = await inTime(Promise.all([
+      entries.orderBy('rank', 'desc').limit(20).get({ source: 'server' }),
+      entries.doc(this.user.uid).get({ source: 'server' }),
+    ]));
+    return { top: top.docs.map((doc) => ({ uid: doc.id, ...doc.data() })), mine: mine.data() ?? null };
+  },
+};
+
+function now() {
+  return firebase.firestore.FieldValue.serverTimestamp();
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = el('script', { src });
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.append(script);
+  });
+}
+
+/** Firebase waits forever when offline, so give up after 15 seconds. */
+function inTime(promise) {
+  let id;
+  const limit = new Promise((_, reject) => {
+    id = setTimeout(() => reject(Object.assign(new Error('Timed out'), { code: 'timeout' })), 15000);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(id));
+}
+
+function errorMessage(error) {
+  console.warn(error);
+  const messages = {
+    'auth/email-already-in-use': 'That email already has an account. Log in instead.',
+    'auth/invalid-email': 'Enter a valid email address.',
+    'auth/weak-password': 'Choose a longer password, with at least 6 characters.',
+    'auth/password-does-not-meet-requirements': 'Choose a stronger password.',
+    'auth/invalid-credential': 'That email and password don’t match an account.',
+    'auth/invalid-login-credentials': 'That email and password don’t match an account.',
+    'auth/user-not-found': 'That email and password don’t match an account.',
+    'auth/wrong-password': 'That email and password don’t match an account.',
+    'auth/user-disabled': 'This account has been turned off. Ask your teacher for help.',
+    'auth/too-many-requests': 'Too many tries. Wait a few minutes, then try again.',
+    'auth/operation-not-allowed': 'Email sign-up isn’t turned on in Firebase yet. See the README.',
+    'permission-denied': 'Firebase refused this. Check that the rules in firestore.rules are published.',
+  };
+  return messages[error.code] ?? 'That didn’t work. Check your connection, then try again.';
+}
