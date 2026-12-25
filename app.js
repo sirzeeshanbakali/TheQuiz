@@ -528,39 +528,33 @@ function showResults() {
   }
 }
 
-function formatTime(seconds) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
 async function showLeaderboard(subject) {
   const body = el('div', { role: 'status' }, el('p', { class: 'muted' }, 'Loading…'));
+  const intro = el('p', { class: 'intro' }, 'Everyone’s best full quiz. Ties go to the fastest time.');
   show(
     el('div', { class: 'bar' },
       el('h1', { tabindex: '-1' }, 'Leaderboard'),
       el('button', { class: 'link', type: 'button', onclick: showStart }, 'Subjects')),
-    el('p', { class: 'intro' }, 'Everyone’s best full quiz. Ties go to the fastest time.'),
+    intro,
     el('div', { class: 'tabs wrap' }, ...openSubjects().map((item) =>
       el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showLeaderboard(item) }, item.code))),
     body
   );
   try {
-    const { top, mine } = await backend.leaderboard(subject.code);
+    await backend.refreshUser(); // the batch may have changed
+    if (!backend.approved) {
+      showStart();
+      return;
+    }
+    const { top, mine, batchName } = await backend.leaderboard(subject.code);
+    if (batchName) intro.textContent = `Best full quizzes in your batch, ${batchName}. Ties go to the fastest time.`;
     if (!top.length) {
       body.replaceChildren(el('p', {}, `No ${subject.code} results yet. Take the quiz to be first.`));
       return;
     }
     const listed = top.some((entry) => entry.uid === backend.user.uid);
     body.replaceChildren(
-      el('table', { class: 'board' },
-        el('thead', {}, el('tr', {}, ...['#', 'Name', 'Score', 'Time'].map((text) => el('th', { scope: 'col' }, text)))),
-        el('tbody', {}, ...top.map((entry, i) => {
-          const me = entry.uid === backend.user.uid;
-          return el('tr', { class: me && 'me' },
-            el('td', {}, String(i + 1)),
-            el('td', {}, me ? `${entry.name} (you)` : entry.name),
-            el('td', {}, `${entry.score}/10`),
-            el('td', {}, formatTime(entry.seconds)));
-        }))),
+      leaderboardTable(top, backend.user.uid),
       ...(mine && !listed ? [el('p', { class: 'muted' }, `Your best is ${mine.score}/10 in ${formatTime(mine.seconds)}. The top 20 are shown.`)] : []));
   } catch (error) {
     if (await lostAccess(error)) return;

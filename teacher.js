@@ -11,6 +11,7 @@ const TABS = [
   { label: 'Questions', open: () => showQuestions() },
   { label: 'Students', open: () => showStudents() },
   { label: 'Subjects', open: () => showSubjects() },
+  { label: 'Batches', open: () => showBatches() },
 ];
 const LAST_SUBJECT = 'teacherSubject';
 const LAST_CHAPTER = 'teacherChapter';
@@ -592,6 +593,7 @@ const LENGTHS = [
   { value: 'none', label: 'No end date' },
 ];
 const LAST_LENGTH = 'teacherLength';
+const LAST_BATCH = 'teacherBatch';
 
 function groupOf({ status, expiresAt }) {
   return status === 'approved' && expiresAt && expiresAt <= new Date() ? 'ended' : status;
@@ -614,12 +616,17 @@ async function showStudents() {
     body);
 
   let students;
+  let batches;
   try {
-    students = await backend.students();
+    [students, batches] = await Promise.all([backend.students(), backend.batches()]);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
     return;
   }
+
+  const batchNames = new Map([['', 'No batch'], ...batches.map(({ id, name }) => [id, name])]);
+  const batchOptions = () => [...batchNames].map(([id, name]) => el('option', { value: id }, name));
+  const batchFilter = el('select', { onchange: () => draw() }, el('option', { value: 'all' }, 'All batches'), ...batchOptions());
 
   let group = 'pending';
   const search = el('input', { type: 'text', inputmode: 'search', autocomplete: 'off', oninput: () => draw() });
@@ -633,13 +640,14 @@ async function showStudents() {
       tab.textContent = `${label} ${students.filter((student) => groupOf(student) === id).length}`;
       tab.setAttribute('aria-pressed', String(id === group));
     });
+    const inFilter = (student) => batchFilter.value === 'all' || student.batch === batchFilter.value;
     const words = search.value.trim().toLowerCase();
-    const shown = students.filter((student) => groupOf(student) === group
+    const shown = students.filter((student) => groupOf(student) === group && inFilter(student)
       && `${student.name} ${student.email}`.toLowerCase().includes(words));
     // Whoever needs renewing first goes at the top.
     if (group === 'approved') shown.sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
     list.replaceChildren(...(shown.length ? shown.map(row)
-      : [el('li', {}, words ? 'No matches in this list.' : GROUPS.find(({ id }) => id === group).empty)]));
+      : [el('li', {}, words || batchFilter.value !== 'all' ? 'No matches in this list.' : GROUPS.find(({ id }) => id === group).empty)]));
   }
 
   function row(student) {
@@ -660,7 +668,7 @@ async function showStudents() {
       draw();
     }
 
-    const approveLabel = { pending: 'Approve', approved: 'Change end date', ended: 'Renew', blocked: 'Approve' }[now];
+    const approveLabel = { pending: 'Approve', approved: 'Change access', ended: 'Renew', blocked: 'Approve' }[now];
     buttons.append(el('button', {
       class: 'link', type: 'button', 'aria-label': `${approveLabel}: ${student.name}`,
       onclick: () => { form.hidden = false; buttons.hidden = true; form.querySelector('select').focus(); },
@@ -678,10 +686,15 @@ async function showStudents() {
 
     // Renewing early adds to the time left instead of losing it.
     const from = now === 'approved' && student.expiresAt ? student.expiresAt : new Date();
-    const length = el('select', { onchange: preview }, ...LENGTHS.map(({ value, label }) =>
+    const length = el('select', { onchange: preview },
+      ...(now === 'approved' ? [el('option', { value: 'keep' }, 'Keep the current end date')] : []),
+      ...LENGTHS.map(({ value, label }) =>
       el('option', { value }, now === 'approved' && student.expiresAt && Number(value) ? `Add ${label}` : label)));
-    length.value = localStorage.getItem(LAST_LENGTH) ?? '1';
+    length.value = now === 'approved' ? 'keep' : localStorage.getItem(LAST_LENGTH) ?? '1';
     if (length.selectedIndex < 0) length.value = '1';
+    const batch = el('select', {}, ...batchOptions());
+    batch.value = now === 'pending' ? localStorage.getItem(LAST_BATCH) ?? '' : student.batch;
+    if (batch.selectedIndex < 0) batch.value = '';
     const day = el('input', { type: 'date', 'aria-label': 'Last day of access', oninput: preview });
     const result = el('p', { class: 'hint' });
     const save = el('button', {
@@ -692,16 +705,18 @@ async function showStudents() {
           problem.textContent = 'Choose a date from today onwards.';
           return;
         }
-        localStorage.setItem(LAST_LENGTH, length.value === 'date' ? '1' : length.value);
+        if (now !== 'approved') localStorage.setItem(LAST_LENGTH, length.value === 'date' ? '1' : length.value);
+        localStorage.setItem(LAST_BATCH, batch.value);
         change(save, async () => {
-          await backend.approve(student.uid, end);
-          Object.assign(student, { status: 'approved', expiresAt: end });
+          await backend.approve(student.uid, end, batch.value);
+          Object.assign(student, { status: 'approved', expiresAt: end, batch: batch.value });
         }, () => (end ? `${student.name} has access until ${formatDate(end)}.` : `${student.name} has access with no end date.`));
       },
     }, now === 'approved' ? 'Save' : approveLabel);
 
     /** A date, null for no end, or undefined if the chosen day isn't usable. */
     function endDate() {
+      if (length.value === 'keep') return student.expiresAt;
       if (length.value === 'none') return null;
       if (length.value !== 'date') return addMonths(from, Number(length.value));
       const [year, month, date] = day.value.split('-').map(Number);
@@ -715,6 +730,7 @@ async function showStudents() {
     }
     preview();
     form.append(
+      ...(batches.length ? [field('Batch', batch)] : []),
       field('Access for', length), day, result,
       el('div', { class: 'row' }, save,
         el('button', { class: 'link', type: 'button', onclick: () => { form.hidden = true; buttons.hidden = false; problem.textContent = ''; } }, 'Cancel')));
@@ -726,12 +742,121 @@ async function showStudents() {
     return el('li', {},
       el('h3', {}, student.name),
       el('p', { class: 'muted' }, student.email || 'Email appears after they next open the site'),
+      ...(batches.length && now !== 'pending' ? [el('p', { class: 'muted' }, batchNames.get(student.batch) ?? 'No batch')] : []),
       el('p', { class: 'muted' }, access ?? `Signed up ${formatDate(student.createdAt.toDate())}`),
       buttons, form, problem);
   }
 
-  body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find by name or email', search), note, list);
+  body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find by name or email', search),
+    ...(batches.length ? [field('Batch', batchFilter)] : []), note, list);
   draw();
+}
+
+/** Groups of students, each with its own leaderboards. */
+async function showBatches(message = '') {
+  const body = el('div', {}, el('p', { class: 'muted' }, 'Loading…'));
+  frame(5,
+    el('h1', { tabindex: '-1' }, 'Batches'),
+    el('p', { class: 'intro' }, 'Each batch has its own leaderboards. Put students in a batch from the Students tab.'),
+    el('p', { class: 'good', role: 'status' }, message),
+    body);
+  try {
+    const [batches, students] = await Promise.all([backend.batches(), backend.students()]);
+    const size = (id) => students.filter((student) => student.batch === id && groupOf(student) === 'approved').length;
+    const everyone = (id) => students.filter((student) => student.batch === id).length;
+    const name = el('input', { type: 'text', maxlength: 60, autocomplete: 'off' });
+    const problem = el('p', { class: 'bad problem', role: 'alert' });
+    const id = backend.newQuestionId();
+    const add = el('button', {
+      class: 'primary wide', type: 'button',
+      onclick: () => save(add, problem, name.value, '', (title) => backend.addBatch(id, title), 'added'),
+    }, 'Add batch');
+
+    async function save(button, alert, value, current, action, done) {
+      const title = value.trim().replace(/\s+/g, ' ');
+      const taken = batches.some((batch) => batch.name.toLowerCase() === title.toLowerCase() && batch.name !== current);
+      alert.textContent = !title ? 'Give the batch a name.' : taken ? 'There’s already a batch with that name.' : '';
+      if (alert.textContent) return;
+      try {
+        await busy(button, 'Saving…', () => action(title));
+      } catch (error) {
+        alert.textContent = errorMessage(error);
+        return;
+      }
+      if (button.isConnected) showBatches(`${title} ${done}.`);
+    }
+
+    function row(batch) {
+      const alert = el('p', { class: 'bad', role: 'alert' });
+      const board = el('button', {
+        class: 'link', type: 'button', 'aria-label': `Leaderboard: ${batch.name}`, onclick: () => showBatchBoard(batch, backend.subjects[0]),
+      }, 'Leaderboard');
+      const count = size(batch.id);
+      const actions = el('div', { class: 'row' }, board);
+      const item = el('li', {},
+        el('h3', {}, batch.name),
+        el('p', { class: 'muted' }, `${count} ${count === 1 ? 'student' : 'students'} with access`),
+        actions);
+      if (!batch.id) return item;
+
+      const input = el('input', { type: 'text', maxlength: 60, autocomplete: 'off' });
+      input.value = batch.name;
+      const confirmName = el('button', {
+        class: 'primary', type: 'button',
+        onclick: () => save(confirmName, alert, input.value, batch.name, (title) => backend.renameBatch(batch.id, title), 'saved'),
+      }, 'Save name');
+      const form = el('div', { class: 'access', hidden: true }, field('Batch name', input), confirmName);
+      const remove = el('button', {
+        class: 'link danger', type: 'button', 'aria-label': `Delete: ${batch.name}`,
+        onclick: async () => {
+          const inside = everyone(batch.id);
+          if (inside) {
+            alert.textContent = `Move its ${inside === 1 ? 'student' : `${inside} students`} to another batch first, including any who are blocked or whose access has ended.`;
+            return;
+          }
+          if (!confirm(`Delete “${batch.name}” and lose its leaderboards?`)) return;
+          try {
+            await busy(remove, 'Deleting…', () => backend.deleteBatch(batch.id));
+          } catch (error) {
+            alert.textContent = errorMessage(error);
+            return;
+          }
+          if (remove.isConnected) showBatches(`${batch.name} deleted.`);
+        },
+      }, 'Delete');
+      actions.append(
+        el('button', {
+          class: 'link', type: 'button', 'aria-label': `Rename: ${batch.name}`,
+          onclick: () => { form.hidden = !form.hidden; if (!form.hidden) input.focus(); },
+        }, 'Rename'), remove);
+      item.append(form, alert);
+      return item;
+    }
+
+    body.replaceChildren(
+      field('New batch', name, 'For example, January 2027 Morning. Students see this name.'), problem, add,
+      el('ul', { class: 'items' }, ...batches.map(row), row({ id: '', name: 'No batch' })));
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+  }
+}
+
+async function showBatchBoard(batch, subject) {
+  const body = el('div', { role: 'status' }, el('p', { class: 'muted' }, 'Loading…'));
+  frame(5,
+    el('div', { class: 'bar' },
+      el('h1', { tabindex: '-1' }, batch.name),
+      el('button', { class: 'link', type: 'button', onclick: () => showBatches() }, 'All batches')),
+    el('p', { class: 'intro' }, 'The top 20 by best full quiz. Ties go to the fastest time.'),
+    el('div', { class: 'tabs wrap' }, ...backend.subjects.map((item) =>
+      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showBatchBoard(batch, item) }, item.code))),
+    body);
+  try {
+    const { top } = await backend.leaderboard(subject.code, batch.id);
+    body.replaceChildren(top.length ? leaderboardTable(top, backend.user.uid) : el('p', {}, `No ${subject.code} results in this batch yet.`));
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+  }
 }
 
 function showBlocked(title, ...content) {
