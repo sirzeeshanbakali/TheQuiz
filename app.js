@@ -31,6 +31,7 @@ function showStart() {
   if (!backend.enabled) showHome();
   else if (!backend.user) showAuth(localStorage.getItem('hasAccount') ? 'login' : 'signup');
   else if (!backend.user.name) showNameForm();
+  else if (backend.access === 'elsewhere') leaveDevice();
   else if (!backend.approved) showWaiting();
   else showHome();
 }
@@ -70,7 +71,13 @@ function enter() {
   showStart();
 }
 
-function showAuth(mode) {
+/** The account was used on another device since, so this one logs out. */
+async function leaveDevice() {
+  await backend.logOut();
+  showAuth('login', 'You were logged out because your account was used on another device. Only one device can be used at a time.');
+}
+
+function showAuth(mode, notice = '') {
   const signup = mode === 'signup';
   const name = nameInput();
   const email = el('input', { type: 'email', autocomplete: 'email', required: true });
@@ -107,7 +114,7 @@ function showAuth(mode) {
     el('h1', { tabindex: '-1' }, signup ? 'Create your account' : 'Log in'),
     el('p', { class: 'intro' }, signup
       ? 'Sign up to take timed quizzes in FA1, MA1, FA2 and MA2 and join the leaderboard.'
-      : 'Welcome back.'),
+      : notice || 'Welcome back.'),
     form,
     el('div', { class: 'below' },
       el('button', { class: 'link', type: 'button', onclick: () => showAuth(signup ? 'login' : 'signup') },
@@ -128,10 +135,28 @@ function showNameForm() {
     }));
 }
 
-/** Shown until a teacher approves the account, or if they block it. */
+const WAITING = {
+  pending: {
+    title: 'Waiting for approval',
+    text: 'Your account is ready. Your teacher will approve it once your payment is confirmed.',
+    still: 'Not approved yet. Check again later.',
+  },
+  blocked: {
+    title: 'Your access is paused',
+    text: 'Contact your teacher to get it back.',
+    still: 'Your access is still paused.',
+  },
+  ended: {
+    title: 'Your access has ended',
+    text: 'To carry on, renew with your teacher.',
+    still: 'Not renewed yet. Check again later.',
+  },
+};
+
+/** Shown when an account can't take quizzes: not approved, blocked or past its end date. */
 function showWaiting() {
-  const { user } = backend;
-  const blocked = user.status === 'blocked';
+  const { user, access } = backend;
+  const { title, text, still } = WAITING[access];
   const note = el('p', { role: 'status' });
   const check = el('button', {
     class: 'primary wide', type: 'button',
@@ -143,22 +168,20 @@ function showWaiting() {
         note.textContent = errorMessage(error);
         return;
       }
-      if (backend.approved || user.status !== backend.user.status) showStart();
-      else note.textContent = blocked ? 'Your access is still paused.' : 'Not approved yet. Check again later.';
+      if (backend.access !== access) showStart();
+      else note.textContent = still;
     },
   }, 'Check again');
   show(
     el('nav', { class: 'account' }, el('span', { class: 'who' }, user.name), logOutButton()),
-    el('h1', { tabindex: '-1' }, blocked ? 'Your access is paused' : 'Waiting for approval'),
-    el('p', { class: 'intro' }, blocked
-      ? 'Contact your teacher to get it back.'
-      : 'Your account is ready. Your teacher will approve it once your payment is confirmed.'),
+    el('h1', { tabindex: '-1' }, title),
+    el('p', { class: 'intro' }, text),
     el('p', {}, 'Tell your teacher you signed up with ', el('b', {}, user.email), '.'),
     el('div', { class: 'actions' }, check),
     note);
 }
 
-/** After a refusal, find out whether a teacher has blocked this account. */
+/** After a refusal, find out whether this account has lost access. */
 async function lostAccess(error) {
   if (error.code !== 'permission-denied') return false;
   try {
@@ -186,6 +209,7 @@ function showHome(problem = '') {
     el('h1', { tabindex: '-1' }, 'Pick a subject'),
     el('p', { class: 'intro' },
       `${QUESTIONS_PER_QUIZ} questions, ${SECONDS_PER_QUESTION} seconds each. You’ll see an explanation after every answer.`),
+    ...(user?.expiresAt && !user.teacher ? [el('p', { class: 'intro' }, `Your access lasts until ${formatDate(user.expiresAt)}.`)] : []),
     el('p', { class: 'bad', role: 'alert' }, problem),
     el('ul', { class: 'subjects' }, ...openSubjects().map((subject) =>
       el('li', {},
@@ -236,6 +260,12 @@ function openSubjects() {
 async function loadOrGoHome(load) {
   show(el('p', { tabindex: '-1' }, 'Loading questions…'));
   try {
+    // Questions may already be downloaded, so check access each time.
+    if (backend.enabled) await backend.refreshUser();
+    if (backend.enabled && !backend.approved) {
+      showStart();
+      return null;
+    }
     return await load();
   } catch (error) {
     if (!await lostAccess(error)) showHome(errorMessage(error));

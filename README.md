@@ -32,14 +32,16 @@ Chapter quizzes and mocks use only your own questions and don't count for the le
 
 ### Approve students
 
-New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, and tap **Approve**. **Block** takes access away again, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
+New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, tap **Approve** and choose how long their access lasts. It ends by itself after that day, and the student moves to **Ended**, where you can renew it. Renewing before the end date adds to the time left. **Block** takes access away at once, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
+
+Each student can use one device at a time: logging in on a second one logs out the first. Teachers can use as many as they like.
 
 If you change `firestore.rules`, publish the new version in Firebase **before** updating the site.
 
 ### Good to know
 
 - **Scores are checked in the student's browser.** The rules block impossible scores and changes to other people's results, but a student with programming skills could still fake their own score or look up answers. Use the leaderboard for motivation, not for grades.
-- **Approval has limits.** An approved student could share their password, and the samples in `questions.json` are a public file. Teacher questions are only sent to approved students.
+- **Approval has limits.** A student could still share their password and take turns with a friend, but each switch means logging in again. The samples in `questions.json` are a public file. Teacher questions are only sent to approved students.
 - **Names are visible** to every approved student. Teachers also see emails. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → entries`.
 - **Sample questions fill gaps.** Full quizzes in FA1, MA1, FA2 and MA2 use the samples in `questions.json` until the subject has 10 teacher questions.
 - **PDFs need real text.** Scans and photos can't be read. The PDF is read in the teacher's browser and isn't uploaded.

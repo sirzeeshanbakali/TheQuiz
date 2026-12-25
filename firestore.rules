@@ -10,10 +10,18 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
     }
 
-    // Only teachers and students a teacher has approved can use the quiz.
+    // Only teachers and students with current access can use the quiz.
     function isMember() {
       return isTeacher() || (signedIn()
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'pending') == 'approved');
+        && hasAccess(get(/databases/$(database)/documents/users/$(request.auth.uid)).data));
+    }
+
+    // Approved, not past the end date, and not logged in more recently elsewhere.
+    // session holds the time of the account's newest log in.
+    function hasAccess(user) {
+      return user.get('status', 'pending') == 'approved'
+        && (user.get('expiresAt', null) == null || request.time < user.expiresAt)
+        && request.auth.token.auth_time >= user.get('session', 0);
     }
 
     function validSubject(subject) {
@@ -34,18 +42,23 @@ service cloud.firestore {
         && request.resource.data.hidden is bool;
     }
 
-    // Each person's name, email and approval status, seen by them and teachers.
+    // Each person's name, email and access, seen by them and teachers.
     // New accounts always start as pending. Only teachers can change that.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if isTeacher();
       allow update: if isTeacher()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status in ['approved', 'blocked'];
-      // Accounts made before approvals existed add their email at next log in.
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'expiresAt'])
+        && request.resource.data.status in ['approved', 'blocked']
+        && (request.resource.data.get('expiresAt', null) == null || request.resource.data.expiresAt is timestamp);
+      // Each log in records its own time, which ends access on older devices.
+      // Accounts made before approvals existed also add their email.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email'])
-        && request.resource.data.email == request.auth.token.email;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'session'])
+        && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
+        && (request.resource.data.get('session', 0) == resource.data.get('session', 0)
+          || (request.resource.data.session == request.auth.token.auth_time
+            && request.auth.token.auth_time > resource.data.get('session', 0)));
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'email', 'status', 'createdAt'])
         && request.resource.data.get('status', 'pending') == 'pending'

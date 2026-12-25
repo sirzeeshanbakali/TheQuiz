@@ -577,18 +577,40 @@ function subjectProblem({ code, name, chapters, hidden }, existing) {
   return '';
 }
 
-const STATUSES = [
+const GROUPS = [
   { id: 'pending', label: 'Waiting', empty: 'Nobody is waiting for approval.' },
   { id: 'approved', label: 'Approved', empty: 'No approved students yet.' },
+  { id: 'ended', label: 'Ended', empty: 'Nobody’s access has ended.' },
   { id: 'blocked', label: 'Blocked', empty: 'No blocked students.' },
 ];
+const LENGTHS = [
+  { value: '1', label: '1 month' },
+  { value: '3', label: '3 months' },
+  { value: '6', label: '6 months' },
+  { value: '12', label: '1 year' },
+  { value: 'date', label: 'Choose a date' },
+  { value: 'none', label: 'No end date' },
+];
+const LAST_LENGTH = 'teacherLength';
 
-/** Approve students who have paid, and block those who haven't. */
+function groupOf({ status, expiresAt }) {
+  return status === 'approved' && expiresAt && expiresAt <= new Date() ? 'ended' : status;
+}
+
+/** The end of the day some months after a date. 31 January plus a month is the last day of February. */
+function addMonths(date, months) {
+  const end = new Date(date.getFullYear(), date.getMonth() + months, 1, 23, 59, 59);
+  const lastDay = new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate();
+  end.setDate(Math.min(date.getDate(), lastDay));
+  return end;
+}
+
+/** Approve students who have paid, set when their access ends, and block those who haven't paid. */
 async function showStudents() {
   const body = el('div', {}, el('p', { class: 'muted' }, 'Loading…'));
   frame(3,
     el('h1', { tabindex: '-1' }, 'Students'),
-    el('p', { class: 'intro' }, 'Only approved students can take quizzes or see the leaderboard.'),
+    el('p', { class: 'intro' }, 'Only approved students can take quizzes or see the leaderboard. Each can use one device at a time.'),
     body);
 
   let students;
@@ -599,56 +621,116 @@ async function showStudents() {
     return;
   }
 
-  let status = 'pending';
+  let group = 'pending';
   const search = el('input', { type: 'text', inputmode: 'search', autocomplete: 'off', oninput: () => draw() });
-  const tabs = STATUSES.map(({ id }) => el('button', { type: 'button', onclick: () => { status = id; draw(); } }));
+  const tabs = GROUPS.map(({ id }) => el('button', { type: 'button', onclick: () => { group = id; draw(); } }));
   const note = el('p', { role: 'status' });
   const list = el('ul', { class: 'items' });
 
   function draw() {
     tabs.forEach((tab, i) => {
-      const { id, label } = STATUSES[i];
-      tab.textContent = `${label} ${students.filter((student) => student.status === id).length}`;
-      tab.setAttribute('aria-pressed', String(id === status));
+      const { id, label } = GROUPS[i];
+      tab.textContent = `${label} ${students.filter((student) => groupOf(student) === id).length}`;
+      tab.setAttribute('aria-pressed', String(id === group));
     });
     const words = search.value.trim().toLowerCase();
-    const shown = students.filter((student) => student.status === status
+    const shown = students.filter((student) => groupOf(student) === group
       && `${student.name} ${student.email}`.toLowerCase().includes(words));
+    // Whoever needs renewing first goes at the top.
+    if (group === 'approved') shown.sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
     list.replaceChildren(...(shown.length ? shown.map(row)
-      : [el('li', {}, words ? 'No matches in this list.' : STATUSES.find(({ id }) => id === status).empty)]));
+      : [el('li', {}, words ? 'No matches in this list.' : GROUPS.find(({ id }) => id === group).empty)]));
   }
 
   function row(student) {
+    const now = groupOf(student);
     const problem = el('p', { class: 'bad', role: 'alert' });
-    const change = (to, label, done) => {
-      const button = el('button', {
-        class: to === 'blocked' ? 'link danger' : 'link', type: 'button', 'aria-label': `${label} ${student.name}`,
-        onclick: async () => {
-          problem.textContent = '';
-          try {
-            await busy(button, 'Saving…', () => backend.setStatus(student.uid, to));
-          } catch (error) {
-            problem.textContent = errorMessage(error);
-            return;
-          }
-          student.status = to;
-          note.textContent = `${student.name} ${done}.`;
-          draw();
-        },
-      }, label);
-      return button;
-    };
+    const buttons = el('div', { class: 'row' });
+    const form = el('div', { class: 'access', hidden: true });
+
+    async function change(button, action, done) {
+      problem.textContent = '';
+      try {
+        await busy(button, 'Saving…', action);
+      } catch (error) {
+        problem.textContent = errorMessage(error);
+        return;
+      }
+      note.textContent = done();
+      draw();
+    }
+
+    const approveLabel = { pending: 'Approve', approved: 'Change end date', ended: 'Renew', blocked: 'Approve' }[now];
+    buttons.append(el('button', {
+      class: 'link', type: 'button', 'aria-label': `${approveLabel}: ${student.name}`,
+      onclick: () => { form.hidden = false; buttons.hidden = true; form.querySelector('select').focus(); },
+    }, approveLabel));
+    if (now !== 'blocked') {
+      const block = el('button', {
+        class: 'link danger', type: 'button', 'aria-label': `Block: ${student.name}`,
+        onclick: () => change(block, async () => {
+          await backend.block(student.uid);
+          student.status = 'blocked';
+        }, () => `${student.name} is blocked.`),
+      }, 'Block');
+      buttons.append(block);
+    }
+
+    // Renewing early adds to the time left instead of losing it.
+    const from = now === 'approved' && student.expiresAt ? student.expiresAt : new Date();
+    const length = el('select', { onchange: preview }, ...LENGTHS.map(({ value, label }) =>
+      el('option', { value }, now === 'approved' && student.expiresAt && Number(value) ? `Add ${label}` : label)));
+    length.value = localStorage.getItem(LAST_LENGTH) ?? '1';
+    if (length.selectedIndex < 0) length.value = '1';
+    const day = el('input', { type: 'date', 'aria-label': 'Last day of access', oninput: preview });
+    const result = el('p', { class: 'hint' });
+    const save = el('button', {
+      class: 'primary', type: 'button',
+      onclick: () => {
+        const end = endDate();
+        if (end === undefined) {
+          problem.textContent = 'Choose a date from today onwards.';
+          return;
+        }
+        localStorage.setItem(LAST_LENGTH, length.value === 'date' ? '1' : length.value);
+        change(save, async () => {
+          await backend.approve(student.uid, end);
+          Object.assign(student, { status: 'approved', expiresAt: end });
+        }, () => (end ? `${student.name} has access until ${formatDate(end)}.` : `${student.name} has access with no end date.`));
+      },
+    }, now === 'approved' ? 'Save' : approveLabel);
+
+    /** A date, null for no end, or undefined if the chosen day isn't usable. */
+    function endDate() {
+      if (length.value === 'none') return null;
+      if (length.value !== 'date') return addMonths(from, Number(length.value));
+      const [year, month, date] = day.value.split('-').map(Number);
+      const end = new Date(year, month - 1, date, 23, 59, 59);
+      return end > new Date() ? end : undefined;
+    }
+    function preview() {
+      day.hidden = length.value !== 'date';
+      const end = endDate();
+      result.textContent = end ? `Access until ${formatDate(end)}.` : end === null ? 'Access until you block them.' : 'Choose the last day of access.';
+    }
+    preview();
+    form.append(
+      field('Access for', length), day, result,
+      el('div', { class: 'row' }, save,
+        el('button', { class: 'link', type: 'button', onclick: () => { form.hidden = true; buttons.hidden = false; problem.textContent = ''; } }, 'Cancel')));
+
+    const access = {
+      approved: student.expiresAt ? `Access until ${formatDate(student.expiresAt)}` : 'No end date',
+      ended: `Ended ${student.expiresAt && formatDate(student.expiresAt)}`,
+    }[now];
     return el('li', {},
       el('h3', {}, student.name),
-      el('p', { class: 'muted' }, student.email || 'Email appears after their next log in'),
-      el('p', { class: 'muted' }, `Signed up ${student.createdAt.toDate().toLocaleDateString(undefined, { dateStyle: 'medium' })}`),
-      el('div', { class: 'row' },
-        ...(student.status !== 'approved' ? [change('approved', 'Approve', 'can now take quizzes')] : []),
-        ...(student.status !== 'blocked' ? [change('blocked', 'Block', 'is blocked')] : [])),
-      problem);
+      el('p', { class: 'muted' }, student.email || 'Email appears after they next open the site'),
+      el('p', { class: 'muted' }, access ?? `Signed up ${formatDate(student.createdAt.toDate())}`),
+      buttons, form, problem);
   }
 
-  body.replaceChildren(el('div', { class: 'tabs' }, ...tabs), field('Find by name or email', search), note, list);
+  body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find by name or email', search), note, list);
   draw();
 }
 
