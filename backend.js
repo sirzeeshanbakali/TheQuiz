@@ -11,7 +11,7 @@ const BUILT_IN_SUBJECTS = [
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
-  user: null, // { uid, name, email, teacher, status, expiresAt, elsewhere }; name is null until sign-up is finished
+  user: null, // { uid, name, email, teacher, status, expiresAt, batch, elsewhere }; name is null until sign-up is finished
   subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
   cache: new Map(), // subject code → questions, to save repeat downloads
 
@@ -39,11 +39,12 @@ const backend = {
       this.db.doc(`teachers/${account.uid}`).get({ source: 'server' }),
       account.getIdTokenResult(),
     ]));
-    const { name = null, email, status = 'pending', expiresAt = null, session = 0 } = profile.data() ?? {};
+    const { name = null, email, status = 'pending', expiresAt = null, batch = '', session = 0 } = profile.data() ?? {};
     const loggedInAt = Number(token.claims.auth_time);
     this.user = {
       uid: account.uid, name, email: account.email, teacher: teacher.exists, status,
       expiresAt: expiresAt?.toDate() ?? null,
+      batch, // batch id, or '' for none
       elsewhere: !teacher.exists && session > loggedInAt, // logged in on another device since
     };
     // Accounts made before approvals existed have no email for teachers to see.
@@ -144,17 +145,42 @@ const backend = {
     const staff = new Set(teachers.docs.map((doc) => doc.id));
     return people.docs
       .filter((doc) => !staff.has(doc.id))
-      .map((doc) => ({ status: 'pending', email: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
+      .map((doc) => ({ status: 'pending', email: '', batch: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
       .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
   },
 
   /** Give access until a date, or with no end if it's null. */
-  async approve(uid, expiresAt) {
-    await inTime(this.db.doc(`users/${uid}`).update({ status: 'approved', expiresAt }));
+  async approve(uid, expiresAt, batch) {
+    await inTime(this.db.doc(`users/${uid}`).update({ status: 'approved', expiresAt, batch }));
   },
 
   async block(uid) {
     await inTime(this.db.doc(`users/${uid}`).update({ status: 'blocked' }));
+  },
+
+  /** Every batch, newest first. For teachers. */
+  async batches() {
+    const found = await inTime(this.db.collection('batches').get({ source: 'server' }));
+    return found.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  },
+
+  async addBatch(id, name) {
+    await inTime(this.db.doc(`batches/${id}`).set({ name, createdAt: now() }));
+  },
+
+  async renameBatch(id, name) {
+    await inTime(this.db.doc(`batches/${id}`).update({ name }));
+  },
+
+  async deleteBatch(id) {
+    await inTime(this.db.doc(`batches/${id}`).delete());
+  },
+
+  /** Each batch has its own leaderboard, and so do students without a batch. */
+  entries(subject, batch) {
+    return this.db.collection(batch ? `leaderboards/${subject}/batches/${batch}/entries` : `leaderboards/${subject}/entries`);
   },
 
   newQuestionId() {
@@ -196,7 +222,8 @@ const backend = {
 
   /** Save a result if it beats this person's best. Returns whether it did. */
   async saveScore(subject, score, seconds) {
-    const ref = this.db.doc(`leaderboards/${subject}/entries/${this.user.uid}`);
+    await this.refreshUser(); // a teacher may have changed the batch during the quiz
+    const ref = this.entries(subject, this.user.batch).doc(this.user.uid);
     const rank = score * 1000 + 600 - seconds;
     const best = await inTime(ref.get({ source: 'server' }));
     if (best.exists && best.data().rank >= rank) return false;
@@ -205,13 +232,14 @@ const backend = {
   },
 
   /** The top 20, plus this person's own entry (null if they have none). */
-  async leaderboard(subject) {
-    const entries = this.db.collection(`leaderboards/${subject}/entries`);
-    const [top, mine] = await inTime(Promise.all([
+  async leaderboard(subject, batch = this.user.batch) {
+    const entries = this.entries(subject, batch);
+    const [top, mine, details] = await inTime(Promise.all([
       entries.orderBy('rank', 'desc').limit(20).get({ source: 'server' }),
       entries.doc(this.user.uid).get({ source: 'server' }),
+      batch ? this.db.doc(`batches/${batch}`).get({ source: 'server' }) : null,
     ]));
-    return { top: top.docs.map((doc) => ({ uid: doc.id, ...doc.data() })), mine: mine.data() ?? null };
+    return { top: top.docs.map((doc) => ({ uid: doc.id, ...doc.data() })), mine: mine.data() ?? null, batchName: details?.data()?.name ?? '' };
   },
 };
 

@@ -13,7 +13,17 @@ service cloud.firestore {
     // Only teachers and students with current access can use the quiz.
     function isMember() {
       return isTeacher() || (signedIn()
-        && hasAccess(get(/databases/$(database)/documents/users/$(request.auth.uid)).data));
+        && hasAccess(myself()));
+    }
+
+    function myself() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Teachers can see every batch. Students only see their own.
+    // An empty batch means the student hasn't been put in one.
+    function inBatch(batch) {
+      return isTeacher() || (signedIn() && hasAccess(myself()) && myself().get('batch', '') == batch);
     }
 
     // Approved, not past the end date, and not logged in more recently elsewhere.
@@ -48,7 +58,9 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if isTeacher();
       allow update: if isTeacher()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'expiresAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'expiresAt', 'batch'])
+        && request.resource.data.get('batch', '') is string
+        && request.resource.data.get('batch', '').size() <= 40
         && request.resource.data.status in ['approved', 'blocked']
         && (request.resource.data.get('expiresAt', null) == null || request.resource.data.expiresAt is timestamp);
       // Each log in records its own time, which ends access on older devices.
@@ -73,6 +85,16 @@ service cloud.firestore {
     match /teachers/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if isTeacher();
+    }
+
+    match /batches/{batch} {
+      allow get: if inBatch(batch);
+      allow list, delete: if isTeacher();
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.createdAt is timestamp;
     }
 
     function validAnswer(answer, options) {
@@ -104,24 +126,31 @@ service cloud.firestore {
       allow delete: if isTeacher();
     }
 
-    // One entry per person per subject, holding their best result.
+    // One entry per person per subject in each batch, holding their best result.
     // rank sorts by score, then by the fastest total time.
     function validEntry(entry) {
       return entry.keys().hasOnly(['name', 'score', 'seconds', 'rank', 'updatedAt'])
-        && entry.name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && entry.name == myself().name
         && entry.score is int && entry.score >= 0 && entry.score <= 10
         && entry.seconds is int && entry.seconds >= 0 && entry.seconds <= 600
         && entry.rank == entry.score * 1000 + 600 - entry.seconds
         && entry.updatedAt == request.time;
     }
 
+    function canSaveEntry(subject, uid) {
+      return request.auth.uid == uid && validSubject(subject) && validEntry(request.resource.data)
+        && (resource == null || request.resource.data.rank > resource.data.rank);
+    }
+
+    // Students who aren't in a batch.
     match /leaderboards/{subject}/entries/{uid} {
-      allow read: if isMember();
-      allow create: if isMember() && request.auth.uid == uid
-        && validSubject(subject) && validEntry(request.resource.data);
-      allow update: if isMember() && request.auth.uid == uid
-        && validSubject(subject) && validEntry(request.resource.data)
-        && request.resource.data.rank > resource.data.rank;
+      allow read: if inBatch('');
+      allow create, update: if inBatch('') && canSaveEntry(subject, uid);
+    }
+
+    match /leaderboards/{subject}/batches/{batch}/entries/{uid} {
+      allow read: if inBatch(batch);
+      allow create, update: if inBatch(batch) && canSaveEntry(subject, uid);
     }
   }
 }

@@ -33,6 +33,24 @@ function field(label, input, hint) {
   return node;
 }
 
+function formatTime(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** Leaderboard rows, with one person's own row marked. */
+function leaderboardTable(entries, uid) {
+  return el('table', { class: 'board' },
+    el('thead', {}, el('tr', {}, ...['#', 'Name', 'Score', 'Time'].map((text) => el('th', { scope: 'col' }, text)))),
+    el('tbody', {}, ...entries.map((entry, i) => {
+      const me = entry.uid === uid;
+      return el('tr', { class: me && 'me' },
+        el('td', {}, String(i + 1)),
+        el('td', {}, me ? `${entry.name} (you)` : entry.name),
+        el('td', {}, `${entry.score}/10`),
+        el('td', {}, formatTime(entry.seconds)));
+    })));
+}
+
 function formatDate(date) {
   return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
