@@ -1,16 +1,18 @@
 'use strict';
 
-const SUBJECTS = [
+/** Subjects that are always there. Teachers can add more and give each one chapters. */
+const BUILT_IN_SUBJECTS = [
   { code: 'FA1', name: 'Recording Financial Transactions' },
   { code: 'MA1', name: 'Management Information' },
   { code: 'FA2', name: 'Maintaining Financial Records' },
   { code: 'MA2', name: 'Managing Costs and Finance' },
-];
+].map((subject) => ({ ...subject, chapters: [], hidden: false }));
 
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
   user: null, // { uid, name, email, teacher, status }; name is null until sign-up is finished
+  subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
   cache: new Map(), // subject code → questions, to save repeat downloads
 
   async start() {
@@ -39,6 +41,27 @@ const backend = {
     this.user = { uid: account.uid, name, email: account.email, teacher: teacher.exists, status };
     // Accounts made before approvals existed have no email for teachers to see.
     if (name && !email) profile.ref.update({ email: account.email }).catch(console.warn);
+    if (this.approved) await this.loadSubjects();
+  },
+
+  async loadSubjects() {
+    let docs = [];
+    try {
+      ({ docs } = await inTime(this.db.collection('subjects').get({ source: 'server' })));
+    } catch (error) {
+      // The published rules may be older than this page. The built-in subjects still work.
+      if (error.code !== 'permission-denied') throw error;
+      console.warn('Could not read subjects. Publish the latest firestore.rules.', error);
+    }
+    const saved = new Map(docs.map((doc) => [doc.id, { code: doc.id, ...doc.data() }]));
+    const builtIn = BUILT_IN_SUBJECTS.map((subject) => saved.get(subject.code) ?? subject);
+    const added = [...saved.values()].filter(({ code }) => !BUILT_IN_SUBJECTS.some((subject) => subject.code === code));
+    this.subjects = [...builtIn, ...added];
+  },
+
+  async saveSubject({ code, name, chapters, hidden }) {
+    await inTime(this.db.doc(`subjects/${code}`).set({ name, chapters, hidden }));
+    await this.loadSubjects();
   },
 
   /** Teachers always have access. Students need a teacher's approval. */
@@ -76,6 +99,7 @@ const backend = {
   async logOut() {
     await this.auth.signOut();
     this.user = null;
+    this.subjects = BUILT_IN_SUBJECTS;
     this.cache.clear();
   },
 
@@ -115,11 +139,23 @@ const backend = {
   /** Save questions by id, so retrying after a lost connection can't duplicate them. */
   async saveQuestions(questions) {
     const batch = this.db.batch();
-    for (const { id, subject, type, question, options, answers, explanation } of questions) {
-      batch.set(this.db.doc(`questions/${id}`), { subject, type, question, options, answers, explanation, updatedAt: now() });
+    for (const { id, subject, chapter = '', type, question, options, answers, explanation } of questions) {
+      batch.set(this.db.doc(`questions/${id}`), { subject, chapter, type, question, options, answers, explanation, updatedAt: now() });
     }
     try {
       await inTime(batch.commit());
+    } finally {
+      this.cache.clear();
+    }
+  },
+
+  async moveQuestions(ids, chapter) {
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = this.db.batch();
+        for (const id of ids.slice(i, i + 100)) batch.update(this.db.doc(`questions/${id}`), { chapter, updatedAt: now() });
+        await inTime(batch.commit());
+      }
     } finally {
       this.cache.clear();
     }
