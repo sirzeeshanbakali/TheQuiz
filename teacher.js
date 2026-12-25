@@ -9,6 +9,7 @@ const TABS = [
   { label: 'Add question', open: () => showAdd() },
   { label: 'Import PDF', open: () => showImport() },
   { label: 'Questions', open: () => showQuestions() },
+  { label: 'Students', open: () => showStudents() },
 ];
 const LAST_SUBJECT = 'teacherSubject';
 let unsaved = false; // imported questions waiting to be saved
@@ -21,7 +22,7 @@ function frame(active, ...content) {
     el('nav', { class: 'account' },
       el('span', { class: 'who' }, 'Teacher panel'),
       el('a', { class: 'link', href: './' }, 'Go to quiz')),
-    el('div', { class: 'tabs' }, ...TABS.map((tab, i) =>
+    el('div', { class: 'tabs main' }, ...TABS.map((tab, i) =>
       el('button', {
         type: 'button', 'aria-pressed': String(i === active),
         onclick: () => {
@@ -382,6 +383,81 @@ async function showQuestions(message = '') {
   } catch (error) {
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
   }
+}
+
+const STATUSES = [
+  { id: 'pending', label: 'Waiting', empty: 'Nobody is waiting for approval.' },
+  { id: 'approved', label: 'Approved', empty: 'No approved students yet.' },
+  { id: 'blocked', label: 'Blocked', empty: 'No blocked students.' },
+];
+
+/** Approve students who have paid, and block those who haven't. */
+async function showStudents() {
+  const body = el('div', {}, el('p', { class: 'muted' }, 'Loading…'));
+  frame(3,
+    el('h1', { tabindex: '-1' }, 'Students'),
+    el('p', { class: 'intro' }, 'Only approved students can take quizzes or see the leaderboard.'),
+    body);
+
+  let students;
+  try {
+    students = await backend.students();
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+    return;
+  }
+
+  let status = 'pending';
+  const search = el('input', { type: 'text', inputmode: 'search', autocomplete: 'off', oninput: () => draw() });
+  const tabs = STATUSES.map(({ id }) => el('button', { type: 'button', onclick: () => { status = id; draw(); } }));
+  const note = el('p', { role: 'status' });
+  const list = el('ul', { class: 'items' });
+
+  function draw() {
+    tabs.forEach((tab, i) => {
+      const { id, label } = STATUSES[i];
+      tab.textContent = `${label} ${students.filter((student) => student.status === id).length}`;
+      tab.setAttribute('aria-pressed', String(id === status));
+    });
+    const words = search.value.trim().toLowerCase();
+    const shown = students.filter((student) => student.status === status
+      && `${student.name} ${student.email}`.toLowerCase().includes(words));
+    list.replaceChildren(...(shown.length ? shown.map(row)
+      : [el('li', {}, words ? 'No matches in this list.' : STATUSES.find(({ id }) => id === status).empty)]));
+  }
+
+  function row(student) {
+    const problem = el('p', { class: 'bad', role: 'alert' });
+    const change = (to, label, done) => {
+      const button = el('button', {
+        class: to === 'blocked' ? 'link danger' : 'link', type: 'button', 'aria-label': `${label} ${student.name}`,
+        onclick: async () => {
+          problem.textContent = '';
+          try {
+            await busy(button, 'Saving…', () => backend.setStatus(student.uid, to));
+          } catch (error) {
+            problem.textContent = errorMessage(error);
+            return;
+          }
+          student.status = to;
+          note.textContent = `${student.name} ${done}.`;
+          draw();
+        },
+      }, label);
+      return button;
+    };
+    return el('li', {},
+      el('h3', {}, student.name),
+      el('p', { class: 'muted' }, student.email || 'Email appears after their next log in'),
+      el('p', { class: 'muted' }, `Signed up ${student.createdAt.toDate().toLocaleDateString(undefined, { dateStyle: 'medium' })}`),
+      el('div', { class: 'row' },
+        ...(student.status !== 'approved' ? [change('approved', 'Approve', 'can now take quizzes')] : []),
+        ...(student.status !== 'blocked' ? [change('blocked', 'Block', 'is blocked')] : [])),
+      problem);
+  }
+
+  body.replaceChildren(el('div', { class: 'tabs' }, ...tabs), field('Find by name or email', search), note, list);
+  draw();
 }
 
 function showBlocked(title, ...content) {

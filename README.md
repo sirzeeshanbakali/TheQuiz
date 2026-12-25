@@ -7,6 +7,7 @@ Each quiz has 10 multiple-choice questions with 60 seconds per question, an expl
 With a free Firebase project connected, it also has:
 
 - a sign-up page for new people, and log in for everyone else
+- student approval, so only people a teacher approves can take quizzes
 - a leaderboard for each subject, showing each person's best result
 - a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
 
@@ -22,12 +23,17 @@ If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works wi
 6. **Connect the site.** In **Project settings → General → Your apps**, add a web app (`</>`). Copy its `firebaseConfig` values into `firebase-config.js`, replacing the ones there. These values are meant to be public.
 7. **Make yourself a teacher.** Sign up on your site, then open `teacher.html`. It shows your ID and the steps for adding it to a `teachers` collection in Firestore. Repeat for each teacher.
 
-You can see everyone who signed up in **Authentication → Users**.
+### Approve students
+
+New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, and tap **Approve**. **Block** takes access away again, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
+
+If you change `firestore.rules`, publish the new version in Firebase **before** updating the site.
 
 ### Good to know
 
 - **Scores are checked in the student's browser.** The rules block impossible scores and changes to other people's results, but a student with programming skills could still fake their own score or look up answers. Use the leaderboard for motivation, not for grades.
-- **Names are visible** to everyone who has signed up. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → entries`.
+- **Approval has limits.** An approved student could share their password, and the samples in `questions.json` are a public file. Teacher questions are only sent to approved students.
+- **Names are visible** to every approved student. Teachers also see emails. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → entries`.
 - **Sample questions fill gaps.** A subject uses the samples in `questions.json` until it has 10 teacher questions.
 - **PDFs need real text.** Scans and photos can't be read. The PDF is read in the teacher's browser and isn't uploaded.
 

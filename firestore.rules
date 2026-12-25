@@ -10,15 +10,32 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
     }
 
+    // Only teachers and students a teacher has approved can use the quiz.
+    function isMember() {
+      return isTeacher() || (signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'pending') == 'approved');
+    }
+
     function validSubject(subject) {
       return subject in ['FA1', 'MA1', 'FA2', 'MA2'];
     }
 
-    // Each person's display name. Only they can read it here.
+    // Each person's name, email and approval status, seen by them and teachers.
+    // New accounts always start as pending. Only teachers can change that.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
+      allow read: if isTeacher();
+      allow update: if isTeacher()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['approved', 'blocked'];
+      // Accounts made before approvals existed add their email at next log in.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email'])
+        && request.resource.data.email == request.auth.token.email;
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'status', 'createdAt'])
+        && request.resource.data.get('status', 'pending') == 'pending'
+        && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 40
@@ -28,6 +45,7 @@ service cloud.firestore {
     // Teachers are added by hand in the Firebase console, never from the site.
     match /teachers/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
+      allow read: if isTeacher();
     }
 
     function validAnswer(answer, options) {
@@ -53,7 +71,7 @@ service cloud.firestore {
     }
 
     match /questions/{id} {
-      allow read: if signedIn();
+      allow read: if isMember();
       allow create, update: if isTeacher() && validQuestion(request.resource.data);
       allow delete: if isTeacher();
     }
@@ -70,10 +88,10 @@ service cloud.firestore {
     }
 
     match /leaderboards/{subject}/entries/{uid} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.auth.uid == uid
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid
         && validSubject(subject) && validEntry(request.resource.data);
-      allow update: if signedIn() && request.auth.uid == uid
+      allow update: if isMember() && request.auth.uid == uid
         && validSubject(subject) && validEntry(request.resource.data)
         && request.resource.data.rank > resource.data.rank;
     }

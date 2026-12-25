@@ -30,6 +30,7 @@ function showStart() {
   if (!backend.enabled) showHome();
   else if (!backend.user) showAuth(localStorage.getItem('hasAccount') ? 'login' : 'signup');
   else if (!backend.user.name) showNameForm();
+  else if (!backend.approved) showWaiting();
   else showHome();
 }
 
@@ -126,12 +127,59 @@ function showNameForm() {
     }));
 }
 
+/** Shown until a teacher approves the account, or if they block it. */
+function showWaiting() {
+  const { user } = backend;
+  const blocked = user.status === 'blocked';
+  const note = el('p', { role: 'status' });
+  const check = el('button', {
+    class: 'primary wide', type: 'button',
+    onclick: async () => {
+      note.textContent = '';
+      try {
+        await busy(check, 'Checking…', () => backend.refreshUser());
+      } catch (error) {
+        note.textContent = errorMessage(error);
+        return;
+      }
+      if (backend.approved || user.status !== backend.user.status) showStart();
+      else note.textContent = blocked ? 'Your access is still paused.' : 'Not approved yet. Check again later.';
+    },
+  }, 'Check again');
+  show(
+    el('nav', { class: 'account' }, el('span', { class: 'who' }, user.name), logOutButton()),
+    el('h1', { tabindex: '-1' }, blocked ? 'Your access is paused' : 'Waiting for approval'),
+    el('p', { class: 'intro' }, blocked
+      ? 'Contact your teacher to get it back.'
+      : 'Your account is ready. Your teacher will approve it once your payment is confirmed.'),
+    el('p', {}, 'Tell your teacher you signed up with ', el('b', {}, user.email), '.'),
+    el('div', { class: 'actions' }, check),
+    note);
+}
+
+/** After a refusal, find out whether a teacher has blocked this account. */
+async function lostAccess(error) {
+  if (error.code !== 'permission-denied') return false;
+  try {
+    await backend.refreshUser();
+  } catch {
+    return false;
+  }
+  if (backend.approved) return false;
+  showStart();
+  return true;
+}
+
+function logOutButton() {
+  return el('button', { class: 'link', type: 'button', onclick: async () => { await backend.logOut(); showStart(); } }, 'Log out');
+}
+
 function showHome(problem = '') {
   const { user } = backend;
   const nav = user ? [el('nav', { class: 'account' },
     el('span', { class: 'who' }, user.name),
     ...(user.teacher ? [el('a', { class: 'link', href: 'teacher.html' }, 'Teacher panel')] : []),
-    el('button', { class: 'link', type: 'button', onclick: async () => { await backend.logOut(); showStart(); } }, 'Log out'))] : [];
+    logOutButton())] : [];
   show(
     ...nav,
     el('h1', { tabindex: '-1' }, 'Pick a subject'),
@@ -162,6 +210,7 @@ async function startQuiz(subject) {
   try {
     questions = await pickQuestions(subject.code);
   } catch (error) {
+    if (await lostAccess(error)) return;
     showHome(errorMessage(error));
     return;
   }
@@ -365,6 +414,7 @@ async function showLeaderboard(subject) {
         }))),
       ...(mine && !listed ? [el('p', { class: 'muted' }, `Your best is ${mine.score}/10 in ${formatTime(mine.seconds)}. The top 20 are shown.`)] : []));
   } catch (error) {
+    if (await lostAccess(error)) return;
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
   }
 }

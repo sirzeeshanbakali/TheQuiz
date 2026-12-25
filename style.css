@@ -192,6 +192,7 @@ fieldset { min-width: 0; margin: 0 0 1.125rem; padding: 0; border: 0; }
 
 /* Tabs and segmented choices */
 .tabs { display: flex; gap: 0.375rem; margin-bottom: 1.25rem; }
+.tabs.main { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
 .tabs button {
   flex: 1 1 0;
   min-width: min-content;
@@ -235,3 +236,4 @@ code { overflow-wrap: anywhere; user-select: all; }
 fieldset .tabs { margin-bottom: 0; }
 fieldset .hint { margin: 0 0 0.5rem; }
 .hint + .items { margin-top: 1rem; }
+.items .muted { overflow-wrap: anywhere; }
