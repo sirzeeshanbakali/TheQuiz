@@ -30,8 +30,8 @@ function showStart() {
   quiz = null;
   if (!backend.enabled) showHome();
   else if (!backend.user) showAuth(localStorage.getItem('hasAccount') ? 'login' : 'signup');
-  else if (!backend.user.name) showNameForm();
   else if (backend.access === 'elsewhere') leaveDevice();
+  else if (!backend.user.name || (!backend.user.phone && !backend.user.teacher)) showDetailsForm();
   else if (!backend.approved) showWaiting();
   else showHome();
 }
@@ -52,12 +52,18 @@ function authForm(fields, buttonLabel, busyLabel, action) {
         await busy(submit, busyLabel, action);
       } catch (error) {
         // The account can exist even if saving the name failed.
-        if (backend.user && !backend.user.name) showNameForm();
+        if (backend.user && !backend.user.name && !document.querySelector('.details')) showDetailsForm();
         const target = document.querySelector('form [role="alert"]') ?? problem;
         target.textContent = error.friendly ?? errorMessage(error);
       }
     },
   }, ...fields, problem, submit);
+}
+
+function readPhone(phone) {
+  const details = phone.read();
+  if (!details) throw Object.assign(new Error('Bad phone number'), { friendly: 'Check your WhatsApp number and country. They don’t match.' });
+  return details;
 }
 
 function cleanName(input) {
@@ -85,11 +91,15 @@ function showAuth(mode, notice = '') {
   const note = el('p', { role: 'status' });
 
   const fields = [field('Email', email), field('Password', password, signup ? 'At least 6 characters.' : null)];
-  if (signup) fields.unshift(field('Name', name, 'Other students see this on the leaderboard.'));
+  const phone = phoneFields();
+  if (signup) {
+    fields.unshift(field('Name', name, 'Other students see this on the leaderboard.'));
+    fields.splice(2, 0, ...phone.nodes);
+  }
 
   const form = signup
     ? authForm(fields, 'Sign up', 'Signing up…', async () => {
-      await backend.signUp(cleanName(name), email.value.trim(), password.value);
+      await backend.signUp({ name: cleanName(name), ...readPhone(phone) }, email.value.trim(), password.value);
       enter();
     })
     : authForm(fields, 'Log in', 'Logging in…', async () => {
@@ -111,6 +121,7 @@ function showAuth(mode, notice = '') {
   }, 'Forgot your password?');
 
   show(
+    el('p', { class: 'account' }, el('b', {}, 'TheQuiz')),
     el('h1', { tabindex: '-1' }, signup ? 'Create your account' : 'Log in'),
     el('p', { class: 'intro' }, signup
       ? 'Sign up to take timed quizzes in FA1, MA1, FA2 and MA2 and join the leaderboard.'
@@ -124,15 +135,27 @@ function showAuth(mode, notice = '') {
   );
 }
 
-function showNameForm() {
+/** Ask for whatever the account is still missing, or change the number. */
+function showDetailsForm(changing = false) {
+  const { user } = backend;
   const name = nameInput();
+  const phone = phoneFields(user);
+  const title = changing ? 'Change WhatsApp number' : user.name ? 'Add your WhatsApp number' : 'One last step';
+  const form = authForm([
+    ...(user.name ? [] : [field('Name', name, 'Other students see this on the leaderboard.')]),
+    ...phone.nodes,
+  ], 'Save', 'Saving…', async () => {
+    await backend.saveDetails({ name: user.name ?? cleanName(name), ...readPhone(phone) });
+    enter();
+  });
+  form.classList.add('details');
   show(
-    el('h1', { tabindex: '-1' }, 'One last step'),
-    el('p', { class: 'intro' }, 'Your account is ready. Add your name to finish.'),
-    authForm([field('Name', name, 'Other students see this on the leaderboard.')], 'Save name', 'Saving…', async () => {
-      await backend.saveName(cleanName(name));
-      enter();
-    }));
+    el('h1', { tabindex: '-1' }, title),
+    el('p', { class: 'intro' }, user.name
+      ? 'Your teacher uses it to contact you about your access.'
+      : 'Your account is ready. Add your details to finish.'),
+    form,
+    ...(changing ? [el('button', { class: 'link', type: 'button', onclick: showStart }, 'Cancel')] : []));
 }
 
 const WAITING = {
@@ -178,7 +201,8 @@ function showWaiting() {
     el('p', { class: 'intro' }, text),
     el('p', {}, 'Tell your teacher you signed up with ', el('b', {}, user.email), '.'),
     el('div', { class: 'actions' }, check),
-    note);
+    note,
+    changeNumberButton());
 }
 
 /** After a refusal, find out whether this account has lost access. */
@@ -192,6 +216,10 @@ async function lostAccess(error) {
   if (backend.approved) return false;
   showStart();
   return true;
+}
+
+function changeNumberButton() {
+  return el('button', { class: 'link', type: 'button', onclick: () => showDetailsForm(true) }, 'Change WhatsApp number');
 }
 
 function logOutButton() {
@@ -217,7 +245,8 @@ function showHome(problem = '') {
           el('b', {}, subject.code),
           el('span', {}, subject.name),
           el('span', { 'aria-hidden': 'true' }, '→'))))),
-    ...(user ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(openSubjects()[0]) }, 'Leaderboard')] : [])
+    ...(user ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(openSubjects()[0]) }, 'Leaderboard')] : []),
+    ...(user && !user.teacher ? [changeNumberButton()] : [])
   );
 }
 
@@ -258,7 +287,7 @@ function openSubjects() {
 
 /** Load a subject's questions, handling errors. Returns null if the screen has moved on. */
 async function loadOrGoHome(load) {
-  show(el('p', { tabindex: '-1' }, 'Loading questions…'));
+  show(el('p', { class: 'intro', tabindex: '-1' }, 'Loading questions…'));
   try {
     // Questions may already be downloaded, so check access each time.
     if (backend.enabled) await backend.refreshUser();
@@ -442,7 +471,7 @@ function showQuestion() {
     const last = index + 1 === questions.length;
     const next = el('button', { class: 'primary next', type: 'button', onclick: advance },
       last ? 'See your score' : 'Next question');
-    app.append(next);
+    app.querySelector('.sheet').append(next);
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: 'nearest' });
   }
@@ -481,10 +510,10 @@ function showResults() {
 
   show(
     el('h1', { tabindex: '-1' }, `${subject.code} results`),
-    ...(plan.chapters ? [el('p', { class: 'muted' }, plan.title)] : []),
-    el('div', { class: 'total' },
-      el('span', {}, 'Final score'),
-      el('strong', {}, `${score} / ${questions.length}`)),
+    ...(plan.chapters ? [el('p', { class: 'intro' }, plan.title)] : []),
+    el('div', { class: 'total', style: `--share: ${(score / questions.length) * 100}%` },
+      el('strong', {}, `${score} / ${questions.length}`),
+      el('span', {}, 'Final score')),
     el('p', { class: 'muted' }, missed.length
       ? `You got ${Math.round((score / questions.length) * 100)}%. Go over the ones you missed below.`
       : 'Full marks. There’s nothing to review.'),

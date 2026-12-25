@@ -12,9 +12,20 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-/** Swap the screen, then move focus to its heading for screen-reader users. */
+const HERO_PARTS = '.account, .nav-tabs, .bar, .clock, .total, .intro, h1';
+
+/**
+ * Swap the screen, then move focus to its heading for screen-reader users.
+ * The title and anything else in HERO_PARTS at the start go in the blue
+ * area at the top. The rest goes on the white sheet below it.
+ */
 function show(...nodes) {
-  document.getElementById('app').replaceChildren(...nodes);
+  const split = nodes.findIndex((node) => !node.matches(HERO_PARTS));
+  const top = split < 0 ? nodes : nodes.slice(0, split);
+  const rest = split < 0 ? [] : nodes.slice(split);
+  document.getElementById('app').replaceChildren(
+    el('header', { class: 'hero' }, ...top),
+    ...(rest.length ? [el('div', { class: 'sheet' }, ...rest)] : []));
   window.scrollTo(0, 0);
   document.querySelector('#app [tabindex="-1"]')?.focus({ preventScroll: true });
 }

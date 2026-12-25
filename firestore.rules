@@ -52,7 +52,12 @@ service cloud.firestore {
         && request.resource.data.hidden is bool;
     }
 
-    // Each person's name, email and access, seen by them and teachers.
+    function validPhone(user) {
+      return user.get('phone', '+10000000').matches('^[+][1-9][0-9]{7,14}$')
+        && user.get('country', 'PK').matches('^[A-Z]{2}$');
+    }
+
+    // Each person's name, contact details and access, seen by them and teachers.
     // New accounts always start as pending. Only teachers can change that.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
@@ -66,13 +71,15 @@ service cloud.firestore {
       // Each log in records its own time, which ends access on older devices.
       // Accounts made before approvals existed also add their email.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'session'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'session', 'phone', 'country'])
+        && validPhone(request.resource.data)
         && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
         && (request.resource.data.get('session', 0) == resource.data.get('session', 0)
           || (request.resource.data.session == request.auth.token.auth_time
             && request.auth.token.auth_time > resource.data.get('session', 0)));
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['name', 'email', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'country', 'status', 'createdAt'])
+        && validPhone(request.resource.data)
         && request.resource.data.get('status', 'pending') == 'pending'
         && request.resource.data.get('email', request.auth.token.email) == request.auth.token.email
         && request.resource.data.name is string

@@ -11,7 +11,7 @@ const BUILT_IN_SUBJECTS = [
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
-  user: null, // { uid, name, email, teacher, status, expiresAt, batch, elsewhere }; name is null until sign-up is finished
+  user: null, // { uid, name, email, teacher, status, expiresAt, batch, phone, country, elsewhere }; name is null until sign-up is finished
   subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
   cache: new Map(), // subject code → questions, to save repeat downloads
 
@@ -39,12 +39,14 @@ const backend = {
       this.db.doc(`teachers/${account.uid}`).get({ source: 'server' }),
       account.getIdTokenResult(),
     ]));
-    const { name = null, email, status = 'pending', expiresAt = null, batch = '', session = 0 } = profile.data() ?? {};
+    const { name = null, email, status = 'pending', expiresAt = null, batch = '', phone = '', country = '', session = 0 } = profile.data() ?? {};
     const loggedInAt = Number(token.claims.auth_time);
     this.user = {
       uid: account.uid, name, email: account.email, teacher: teacher.exists, status,
       expiresAt: expiresAt?.toDate() ?? null,
       batch, // batch id, or '' for none
+      phone, // international, such as +923001234567
+      country, // two letters, such as PK
       elsewhere: !teacher.exists && session > loggedInAt, // logged in on another device since
     };
     // Accounts made before approvals existed have no email for teachers to see.
@@ -95,17 +97,24 @@ const backend = {
     return this.loadUser(this.auth.currentUser);
   },
 
-  async signUp(name, email, password) {
+  async signUp(details, email, password) {
     const { user } = await inTime(this.auth.createUserWithEmailAndPassword(email, password));
     this.user = { uid: user.uid, name: null, email: user.email, teacher: false, status: 'pending' };
-    await this.saveName(name);
+    await this.saveDetails(details);
   },
 
-  async saveName(name) {
-    await inTime(this.db.doc(`users/${this.user.uid}`).set({
-      name, email: this.user.email, status: 'pending', createdAt: now(),
+  /** Create the profile, or change the phone number on an existing one. */
+  async saveDetails({ name, phone, country }) {
+    const ref = this.db.doc(`users/${this.user.uid}`);
+    if (this.user.name) {
+      await inTime(ref.update({ phone, country }));
+      Object.assign(this.user, { phone, country });
+      return;
+    }
+    await inTime(ref.set({
+      name, phone, country, email: this.user.email, status: 'pending', createdAt: now(),
     }));
-    this.user.name = name;
+    Object.assign(this.user, { name, phone, country });
   },
 
   async logIn(email, password) {
@@ -145,7 +154,7 @@ const backend = {
     const staff = new Set(teachers.docs.map((doc) => doc.id));
     return people.docs
       .filter((doc) => !staff.has(doc.id))
-      .map((doc) => ({ status: 'pending', email: '', batch: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
+      .map((doc) => ({ status: 'pending', email: '', batch: '', phone: '', country: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
       .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
   },
 

@@ -34,6 +34,10 @@ Chapter quizzes and mocks use only your own questions and don't count for the le
 
 New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, tap **Approve** and choose how long their access lasts. It ends by itself after that day, and the student moves to **Ended**, where you can renew it. Renewing before the end date adds to the time left. **Block** takes access away at once, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
 
+### Contact students
+
+Students give a WhatsApp number and country when they sign up. In **Students**, tap the number to open a WhatsApp chat. Only the student and teachers can see it. Numbers aren't verified, so someone could enter a wrong one. The country chosen first is set by `HOME_COUNTRY` in `phone.js`.
+
 ### Use batches
 
 Create batches in the **Batches** tab, then choose a student's batch when you approve them or change their access. Students see only their own batch's leaderboards. Moving a student to another batch gives them a fresh start there, and their old scores stay behind. Students without a batch share one leaderboard.
