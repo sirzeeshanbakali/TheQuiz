@@ -25,7 +25,7 @@ function frame(active, ...content) {
     el('nav', { class: 'account' },
       el('span', { class: 'who' }, 'Teacher panel'),
       el('a', { class: 'link', href: './' }, 'Go to quiz')),
-    el('div', { class: 'tabs main' }, ...TABS.map((tab, i) =>
+    el('div', { class: 'nav-tabs' }, ...TABS.map((tab, i) =>
       el('button', {
         type: 'button', 'aria-pressed': String(i === active),
         onclick: () => {
@@ -643,7 +643,7 @@ async function showStudents() {
     const inFilter = (student) => batchFilter.value === 'all' || student.batch === batchFilter.value;
     const words = search.value.trim().toLowerCase();
     const shown = students.filter((student) => groupOf(student) === group && inFilter(student)
-      && `${student.name} ${student.email}`.toLowerCase().includes(words));
+      && `${student.name} ${student.email} ${student.phone} ${countryName(student.country)}`.toLowerCase().includes(words));
     // Whoever needs renewing first goes at the top.
     if (group === 'approved') shown.sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
     list.replaceChildren(...(shown.length ? shown.map(row)
@@ -742,12 +742,17 @@ async function showStudents() {
     return el('li', {},
       el('h3', {}, student.name),
       el('p', { class: 'muted' }, student.email || 'Email appears after they next open the site'),
+      student.phone
+        ? el('p', {}, el('a', {
+          class: 'link', href: `https://wa.me/${student.phone.slice(1)}`, target: '_blank', rel: 'noopener', 'aria-label': `WhatsApp ${student.name}`,
+        }, `WhatsApp ${student.phone}`), ` ${countryName(student.country)}`)
+        : el('p', { class: 'muted' }, 'WhatsApp number appears after they next open the site'),
       ...(batches.length && now !== 'pending' ? [el('p', { class: 'muted' }, batchNames.get(student.batch) ?? 'No batch')] : []),
       el('p', { class: 'muted' }, access ?? `Signed up ${formatDate(student.createdAt.toDate())}`),
       buttons, form, problem);
   }
 
-  body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find by name or email', search),
+  body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find a student', search, 'By name, email, WhatsApp number or country.'),
     ...(batches.length ? [field('Batch', batchFilter)] : []), note, list);
   draw();
 }
