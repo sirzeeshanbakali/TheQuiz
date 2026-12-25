@@ -10,7 +10,7 @@ const SUBJECTS = [
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
-  user: null, // { uid, name, teacher }; name is null until sign-up is finished
+  user: null, // { uid, name, email, teacher, status }; name is null until sign-up is finished
   cache: new Map(), // subject code → questions, to save repeat downloads
 
   async start() {
@@ -35,17 +35,32 @@ const backend = {
       this.db.doc(`users/${account.uid}`).get(),
       this.db.doc(`teachers/${account.uid}`).get(),
     ]));
-    this.user = { uid: account.uid, name: profile.data()?.name ?? null, teacher: teacher.exists };
+    const { name = null, email, status = 'pending' } = profile.data() ?? {};
+    this.user = { uid: account.uid, name, email: account.email, teacher: teacher.exists, status };
+    // Accounts made before approvals existed have no email for teachers to see.
+    if (name && !email) profile.ref.update({ email: account.email }).catch(console.warn);
+  },
+
+  /** Teachers always have access. Students need a teacher's approval. */
+  get approved() {
+    return this.user.teacher || this.user.status === 'approved';
+  },
+
+  /** Fetch the latest approval status. */
+  refreshUser() {
+    return this.loadUser(this.auth.currentUser);
   },
 
   async signUp(name, email, password) {
     const { user } = await inTime(this.auth.createUserWithEmailAndPassword(email, password));
-    this.user = { uid: user.uid, name: null, teacher: false };
+    this.user = { uid: user.uid, name: null, email: user.email, teacher: false, status: 'pending' };
     await this.saveName(name);
   },
 
   async saveName(name) {
-    await inTime(this.db.doc(`users/${this.user.uid}`).set({ name, createdAt: now() }));
+    await inTime(this.db.doc(`users/${this.user.uid}`).set({
+      name, email: this.user.email, status: 'pending', createdAt: now(),
+    }));
     this.user.name = name;
   },
 
@@ -74,6 +89,23 @@ const backend = {
         .sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis()));
     }
     return this.cache.get(subject);
+  },
+
+  /** Everyone who has signed up except teachers, newest first. */
+  async students() {
+    const [people, teachers] = await inTime(Promise.all([
+      this.db.collection('users').get({ source: 'server' }),
+      this.db.collection('teachers').get({ source: 'server' }),
+    ]));
+    const staff = new Set(teachers.docs.map((doc) => doc.id));
+    return people.docs
+      .filter((doc) => !staff.has(doc.id))
+      .map((doc) => ({ status: 'pending', email: '', ...doc.data(), uid: doc.id }))
+      .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  },
+
+  async setStatus(uid, status) {
+    await inTime(this.db.doc(`users/${uid}`).update({ status }));
   },
 
   newQuestionId() {
@@ -160,5 +192,8 @@ function errorMessage(error) {
     'auth/operation-not-allowed': 'Email sign-up isn’t turned on in Firebase yet. See the README.',
     'permission-denied': 'Firebase refused this. Check that the rules in firestore.rules are published.',
   };
+  if (error.code === 'permission-denied' && backend.user && !backend.user.teacher) {
+    return 'Your account can’t do this right now. If it keeps happening, tell your teacher.';
+  }
   return messages[error.code] ?? 'That didn’t work. Check your connection, then try again.';
 }
