@@ -11,7 +11,7 @@ const BUILT_IN_SUBJECTS = [
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
-  user: null, // { uid, name, email, teacher, status }; name is null until sign-up is finished
+  user: null, // { uid, name, email, teacher, status, expiresAt, elsewhere }; name is null until sign-up is finished
   subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
   cache: new Map(), // subject code → questions, to save repeat downloads
 
@@ -33,14 +33,25 @@ const backend = {
   },
 
   async loadUser(account) {
-    const [profile, teacher] = await inTime(Promise.all([
-      this.db.doc(`users/${account.uid}`).get(),
-      this.db.doc(`teachers/${account.uid}`).get(),
+    const [profile, teacher, token] = await inTime(Promise.all([
+      // Always fresh, so a change made by a teacher shows up straight away.
+      this.db.doc(`users/${account.uid}`).get({ source: 'server' }),
+      this.db.doc(`teachers/${account.uid}`).get({ source: 'server' }),
+      account.getIdTokenResult(),
     ]));
-    const { name = null, email, status = 'pending' } = profile.data() ?? {};
-    this.user = { uid: account.uid, name, email: account.email, teacher: teacher.exists, status };
+    const { name = null, email, status = 'pending', expiresAt = null, session = 0 } = profile.data() ?? {};
+    const loggedInAt = Number(token.claims.auth_time);
+    this.user = {
+      uid: account.uid, name, email: account.email, teacher: teacher.exists, status,
+      expiresAt: expiresAt?.toDate() ?? null,
+      elsewhere: !teacher.exists && session > loggedInAt, // logged in on another device since
+    };
     // Accounts made before approvals existed have no email for teachers to see.
-    if (name && !email) profile.ref.update({ email: account.email }).catch(console.warn);
+    const changes = {
+      ...(email ? {} : { email: account.email }),
+      ...(loggedInAt > session ? { session: loggedInAt } : {}), // the newest log in wins
+    };
+    if (name && Object.keys(changes).length) await inTime(profile.ref.update(changes)).catch(console.warn);
     if (this.approved) await this.loadSubjects();
   },
 
@@ -66,10 +77,19 @@ const backend = {
 
   /** Teachers always have access. Students need a teacher's approval. */
   get approved() {
-    return this.user.teacher || this.user.status === 'approved';
+    return this.access === 'ok';
   },
 
-  /** Fetch the latest approval status. */
+  /** 'ok', or why not: 'pending', 'blocked', 'ended' or 'elsewhere'. */
+  get access() {
+    const { teacher, status, expiresAt, elsewhere } = this.user;
+    if (teacher) return 'ok';
+    if (elsewhere) return 'elsewhere';
+    if (status !== 'approved') return status;
+    return expiresAt && expiresAt <= new Date() ? 'ended' : 'ok';
+  },
+
+  /** Fetch the latest access details. */
   refreshUser() {
     return this.loadUser(this.auth.currentUser);
   },
@@ -124,12 +144,17 @@ const backend = {
     const staff = new Set(teachers.docs.map((doc) => doc.id));
     return people.docs
       .filter((doc) => !staff.has(doc.id))
-      .map((doc) => ({ status: 'pending', email: '', ...doc.data(), uid: doc.id }))
+      .map((doc) => ({ status: 'pending', email: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
       .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
   },
 
-  async setStatus(uid, status) {
-    await inTime(this.db.doc(`users/${uid}`).update({ status }));
+  /** Give access until a date, or with no end if it's null. */
+  async approve(uid, expiresAt) {
+    await inTime(this.db.doc(`users/${uid}`).update({ status: 'approved', expiresAt }));
+  },
+
+  async block(uid) {
+    await inTime(this.db.doc(`users/${uid}`).update({ status: 'blocked' }));
   },
 
   newQuestionId() {

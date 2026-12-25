@@ -33,6 +33,10 @@ function field(label, input, hint) {
   return node;
 }
 
+function formatDate(date) {
+  return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 /** Run an async action with its button disabled, so a double tap can't repeat it. */
 async function busy(button, label, action) {
   const original = button.textContent;
