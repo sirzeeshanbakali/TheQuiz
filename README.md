@@ -8,7 +8,8 @@ With a free Firebase project connected, it also has:
 
 - a sign-up page for new people, and log in for everyone else
 - student approval, so only people a teacher approves can take quizzes
-- a leaderboard for each subject, showing each person's best result
+- chapters to practise one at a time, and mocks that students build from the chapters they choose
+- a leaderboard for each subject, showing each person's best full quiz
 - a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
 
 If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works without accounts and those features stay hidden.
@@ -23,6 +24,12 @@ If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works wi
 6. **Connect the site.** In **Project settings → General → Your apps**, add a web app (`</>`). Copy its `firebaseConfig` values into `firebase-config.js`, replacing the ones there. These values are meant to be public.
 7. **Make yourself a teacher.** Sign up on your site, then open `teacher.html`. It shows your ID and the steps for adding it to a `teachers` collection in Firestore. Repeat for each teacher.
 
+### Add subjects and chapters
+
+In the teacher panel, open **Subjects** to add a subject or edit a subject's chapters. You can paste a whole chapter list, one per line. To sort questions you've already added, open **Questions**, tick them and move them to a chapter.
+
+Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.
+
 ### Approve students
 
 New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, and tap **Approve**. **Block** takes access away again, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
@@ -34,7 +41,7 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 - **Scores are checked in the student's browser.** The rules block impossible scores and changes to other people's results, but a student with programming skills could still fake their own score or look up answers. Use the leaderboard for motivation, not for grades.
 - **Approval has limits.** An approved student could share their password, and the samples in `questions.json` are a public file. Teacher questions are only sent to approved students.
 - **Names are visible** to every approved student. Teachers also see emails. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → entries`.
-- **Sample questions fill gaps.** A subject uses the samples in `questions.json` until it has 10 teacher questions.
+- **Sample questions fill gaps.** Full quizzes in FA1, MA1, FA2 and MA2 use the samples in `questions.json` until the subject has 10 teacher questions.
 - **PDFs need real text.** Scans and photos can't be read. The PDF is read in the teacher's browser and isn't uploaded.
 
 ## Publish on GitHub Pages

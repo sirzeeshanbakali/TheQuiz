@@ -10,8 +10,10 @@ const TABS = [
   { label: 'Import PDF', open: () => showImport() },
   { label: 'Questions', open: () => showQuestions() },
   { label: 'Students', open: () => showStudents() },
+  { label: 'Subjects', open: () => showSubjects() },
 ];
 const LAST_SUBJECT = 'teacherSubject';
+const LAST_CHAPTER = 'teacherChapter';
 let unsaved = false; // imported questions waiting to be saved
 
 window.addEventListener('beforeunload', (event) => { if (unsaved) event.preventDefault(); });
@@ -34,14 +36,41 @@ function frame(active, ...content) {
 }
 
 function subjectSelect(onchange) {
-  const select = el('select', {}, ...SUBJECTS.map(({ code, name }) => el('option', { value: code }, `${code} ${name}`)));
-  select.value = localStorage.getItem(LAST_SUBJECT) ?? SUBJECTS[0].code;
-  if (!select.value) select.value = SUBJECTS[0].code;
+  const select = el('select', {}, ...backend.subjects.map(({ code, name }) => el('option', { value: code }, `${code} ${name}`)));
+  select.value = localStorage.getItem(LAST_SUBJECT) ?? backend.subjects[0].code;
+  if (!select.value) select.value = backend.subjects[0].code;
   select.addEventListener('change', () => {
     localStorage.setItem(LAST_SUBJECT, select.value);
     onchange?.();
   });
   return select;
+}
+
+function chaptersOf(code) {
+  return backend.subjects.find((subject) => subject.code === code).chapters;
+}
+
+function chapterOptions(code) {
+  return [el('option', { value: '' }, 'No chapter'), ...chaptersOf(code).map(({ id, name }) => el('option', { value: id }, name))];
+}
+
+/** Subject and chapter boxes that stay in step with each other. */
+function placePicker(start = null) {
+  const subject = subjectSelect(fill);
+  const chapter = el('select', { onchange: () => localStorage.setItem(LAST_CHAPTER, chapter.value) });
+  if (start) subject.value = start.subject;
+  fill();
+  chapter.value = start ? start.chapter ?? '' : localStorage.getItem(LAST_CHAPTER) ?? '';
+  if (chapter.selectedIndex < 0) chapter.value = '';
+
+  function fill() {
+    chapter.replaceChildren(...chapterOptions(subject.value));
+  }
+  return {
+    subject,
+    nodes: [field('Subject', subject), field('Chapter', chapter, 'Add chapters in the Subjects tab.')],
+    read: () => ({ subject: subject.value, chapter: chapter.value }),
+  };
 }
 
 /** Say what stops a question from being saved, or return '' if it's ready. */
@@ -154,8 +183,8 @@ function questionEditor(start = {}, onchange = () => {}) {
 
 /** One question to add or change. */
 function showAdd(existing = null, message = '') {
-  const subject = subjectSelect();
-  if (existing) subject.value = existing.subject;
+  const place = placePicker(existing);
+  const { subject } = place;
   const editor = questionEditor(existing ?? {});
   const id = existing?.id ?? backend.newQuestionId();
   const problem = el('p', { class: 'bad problem', role: 'alert' });
@@ -166,7 +195,7 @@ function showAdd(existing = null, message = '') {
       problem.textContent = questionProblem(values);
       if (problem.textContent) return;
       try {
-        await busy(save, 'Saving…', () => backend.saveQuestions([{ id, subject: subject.value, ...values }]));
+        await busy(save, 'Saving…', () => backend.saveQuestions([{ id, ...place.read(), ...values }]));
       } catch (error) {
         problem.textContent = errorMessage(error);
         return;
@@ -183,7 +212,7 @@ function showAdd(existing = null, message = '') {
     el('h1', { tabindex: '-1' }, existing ? 'Edit question' : 'Add a question'),
     el('p', { class: 'good', role: 'status' }, message),
     el('div', { class: 'panel' },
-      field('Subject', subject),
+      ...place.nodes,
       editor.node,
       problem,
       save,
@@ -191,7 +220,7 @@ function showAdd(existing = null, message = '') {
 }
 
 function showImport(message = '') {
-  const subject = subjectSelect();
+  const place = placePicker();
   const file = el('input', { type: 'file', accept: 'application/pdf,.pdf' });
   const status = el('p', { role: 'status' });
   file.addEventListener('change', async () => {
@@ -204,7 +233,7 @@ function showImport(message = '') {
       const drafts = parseQuestions(text);
       if (!file.isConnected) return; // they moved to another tab meanwhile
       if (drafts.length) {
-        showDrafts(drafts, subject.value);
+        showDrafts(drafts, place.read());
         return;
       }
       status.textContent = text.trim()
@@ -225,8 +254,8 @@ function showImport(message = '') {
     el('h1', { tabindex: '-1' }, 'Import from a PDF'),
     el('p', { class: 'intro' }, 'Choose a PDF of questions. You’ll check every question before anything is saved.'),
     el('p', { class: 'good', role: 'status' }, message),
-    field('Subject', subject),
-    field('PDF file', file),
+    ...place.nodes,
+    field('PDF file', file, 'Everything in the PDF goes into this chapter. You can move questions later.'),
     status,
     el('h2', {}, 'How to set out the PDF'),
     el('pre', { class: 'example' }, [
@@ -250,7 +279,8 @@ function showImport(message = '') {
 }
 
 /** Imported questions to check. Nothing is stored until the teacher saves. */
-function showDrafts(found, subject) {
+function showDrafts(found, { subject, chapter }) {
+  const chapterName = chaptersOf(subject).find(({ id }) => id === chapter)?.name;
   const problem = el('p', { class: 'bad problem', role: 'alert' });
   const heading = el('h1', { tabindex: '-1' });
   const list = el('ol', { class: 'items' });
@@ -316,7 +346,7 @@ function showDrafts(found, subject) {
       await busy(save, 'Saving…', async () => {
         while (drafts.length) {
           const part = drafts.slice(0, 100);
-          await backend.saveQuestions(part.map((item) => ({ id: item.id, subject, ...item.read() })));
+          await backend.saveQuestions(part.map((item) => ({ id: item.id, subject, chapter, ...item.read() })));
           part.forEach((item) => item.node.remove());
           drafts = drafts.slice(100);
         }
@@ -335,6 +365,7 @@ function showDrafts(found, subject) {
   const unfinished = drafts.filter((item) => item.problem).length;
   frame(1,
     heading,
+    el('p', {}, chapterName ? `Going into ${subject}, ${chapterName}.` : `Going into ${subject}, with no chapter.`),
     el('p', { class: 'intro' }, unfinished
       ? `${unfinished} ${unfinished === 1 ? 'needs' : 'need'} fixing, marked in red. Check the others against your PDF too.`
       : 'Check these against your PDF before you save.'),
@@ -354,35 +385,196 @@ async function showQuestions(message = '') {
   try {
     const questions = await backend.questions(subject.value);
     const samplesNote = questions.length < 10
-      ? 'Quizzes use sample questions to fill the gap until this subject has 10 of yours.'
+      ? `Full quizzes need 10 questions.${BUILT_IN_SUBJECTS.some(({ code }) => code === subject.value) ? ' Samples fill the gap until then.' : ''}`
       : 'Quizzes in this subject use only your questions.';
     body.replaceChildren(
       el('h2', {}, `${questions.length} added to ${subject.value}`),
       el('p', { class: 'hint' }, samplesNote),
-      el('ul', { class: 'items' }, ...questions.map((item) => {
-        const problem = el('p', { class: 'bad', role: 'alert' });
-        const remove = el('button', {
-          class: 'link danger', type: 'button',
-          onclick: async () => {
-            if (!confirm(`Delete this question?\n\n${item.question}`)) return;
-            try {
-              await busy(remove, 'Deleting…', () => backend.deleteQuestion(item.id));
-              if (remove.isConnected) showQuestions('Question deleted.');
-            } catch (error) {
-              problem.textContent = errorMessage(error);
-            }
-          },
-        }, 'Delete');
-        return el('li', {},
-          el('h3', {}, item.question),
-          el('p', { class: 'muted' }, `${TYPES.find(({ id }) => id === item.type).label} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
-          el('div', { class: 'row' },
-            el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'), remove),
-          problem);
-      })));
+      ...(questions.length ? questionList(questions, subject.value) : []));
   } catch (error) {
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
   }
+}
+
+/** Questions with a chapter filter, and boxes to move several at once. */
+function questionList(questions, subject) {
+  const chapters = chaptersOf(subject);
+  const names = new Map(chapters.map(({ id, name }) => [id, name]));
+  const rows = questions.map(questionRow);
+  const list = el('ul', { class: 'items' }, ...rows.map(({ node }) => node));
+  if (!chapters.length) {
+    return [el('p', { class: 'hint' }, 'To sort these into chapters, add chapters in the Subjects tab.'), list];
+  }
+
+  const count = (id) => questions.filter(({ chapter }) => (names.has(chapter) ? chapter : '') === id).length;
+  const filter = el('select', { onchange: () => { rows.forEach(({ box }) => { box.checked = false; }); update(); } },
+    el('option', { value: 'all' }, `All chapters (${questions.length})`),
+    el('option', { value: '' }, `No chapter (${count('')})`),
+    ...chapters.map(({ id, name }) => el('option', { value: id }, `${name} (${count(id)})`)));
+  const target = el('select', { 'aria-label': 'Move to chapter' }, ...chapterOptions(subject));
+  const problem = el('p', { class: 'bad problem', role: 'alert' });
+  const all = el('button', {
+    class: 'link', type: 'button',
+    onclick: () => {
+      const every = shown().every(({ box }) => box.checked);
+      shown().forEach(({ box }) => { box.checked = !every; });
+      update();
+    },
+  });
+  const move = el('button', {
+    class: 'primary', type: 'button',
+    onclick: async () => {
+      const ids = rows.filter(({ box }) => box.checked).map(({ item }) => item.id);
+      const place = target.selectedOptions[0].textContent;
+      problem.textContent = '';
+      try {
+        await busy(move, 'Moving…', () => backend.moveQuestions(ids, target.value));
+      } catch (error) {
+        problem.textContent = errorMessage(error);
+        return;
+      }
+      if (move.isConnected) showQuestions(`${ids.length} moved to ${place}.`);
+    },
+  });
+  const bar = el('div', { class: 'sticky' }, problem, el('div', { class: 'move' }, target, move));
+
+  function shown() {
+    return rows.filter(({ node }) => !node.hidden);
+  }
+  function update() {
+    rows.forEach(({ node, item }) => {
+      node.hidden = filter.value !== 'all' && (names.has(item.chapter) ? item.chapter : '') !== filter.value;
+    });
+    const chosen = rows.filter(({ box }) => box.checked).length;
+    all.hidden = !shown().length;
+    all.textContent = shown().every(({ box }) => box.checked) ? 'Clear all' : 'Choose all';
+    move.textContent = `Move ${chosen}`;
+    bar.hidden = !chosen;
+  }
+  rows.forEach(({ box }) => box.addEventListener('change', update));
+  update();
+  return [field('Show', filter), all, list, bar];
+
+  function questionRow(item) {
+    const box = el('input', { type: 'checkbox' });
+    const problem = el('p', { class: 'bad', role: 'alert' });
+    const remove = el('button', {
+      class: 'link danger', type: 'button',
+      onclick: async () => {
+        if (!confirm(`Delete this question?\n\n${item.question}`)) return;
+        try {
+          await busy(remove, 'Deleting…', () => backend.deleteQuestion(item.id));
+          if (remove.isConnected) showQuestions('Question deleted.');
+        } catch (error) {
+          problem.textContent = errorMessage(error);
+        }
+      },
+    }, 'Delete');
+    const details = [TYPES.find(({ id }) => id === item.type).label, names.get(item.chapter)].filter(Boolean).join(' · ');
+    const heading = el('h3', {}, item.question);
+    const node = el('li', {},
+      chapters.length ? el('label', { class: 'check top' }, box, heading) : heading,
+      el('p', { class: 'muted' }, `${details} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
+      el('div', { class: 'row' },
+        el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'), remove),
+      problem);
+    return { item, box, node };
+  }
+}
+
+function showSubjects(message = '') {
+  frame(4,
+    el('h1', { tabindex: '-1' }, 'Subjects'),
+    el('p', { class: 'good', role: 'status' }, message),
+    el('ul', { class: 'items' }, ...backend.subjects.map((subject) => el('li', {},
+      el('h3', {}, `${subject.code} ${subject.name}`),
+      el('p', { class: 'muted' }, [
+        `${subject.chapters.length} ${subject.chapters.length === 1 ? 'chapter' : 'chapters'}`,
+        ...(subject.hidden ? ['Hidden from students'] : []),
+      ].join(' · ')),
+      el('button', { class: 'link', type: 'button', 'aria-label': `Edit ${subject.code}`, onclick: () => editSubject(subject) }, 'Edit name and chapters')))),
+    el('button', { class: 'primary wide', type: 'button', onclick: () => editSubject() }, 'Add subject'));
+}
+
+function editSubject(existing = null) {
+  const code = el('input', { type: 'text', maxlength: 8, autocapitalize: 'characters', autocomplete: 'off' });
+  const name = el('input', { type: 'text', maxlength: 80, autocomplete: 'off' });
+  name.value = existing?.name ?? '';
+  const hidden = el('input', { type: 'checkbox' });
+  hidden.checked = existing?.hidden ?? false;
+  let chapters = (existing?.chapters ?? []).map((chapter) => ({ ...chapter }));
+  const rows = el('div');
+  const more = el('textarea', { rows: 4 });
+  const problem = el('p', { class: 'bad problem', role: 'alert' });
+
+  function draw() {
+    rows.replaceChildren(...chapters.map((chapter, i) => {
+      const input = el('input', { type: 'text', maxlength: 100, 'aria-label': `Chapter ${i + 1}`, oninput: () => { chapter.name = input.value; } });
+      input.value = chapter.name;
+      return el('div', { class: 'chapter-row' }, input,
+        el('button', {
+          class: 'icon', type: 'button', disabled: i === 0, 'aria-label': `Move ${chapter.name} up`,
+          onclick: () => { [chapters[i - 1], chapters[i]] = [chapters[i], chapters[i - 1]]; draw(); },
+        }, '↑'),
+        el('button', {
+          class: 'icon', type: 'button', 'aria-label': `Remove ${chapter.name}`,
+          onclick: () => {
+            if (!confirm(`Remove “${chapter.name}”? Its questions stay in the subject, without a chapter.`)) return;
+            chapters = chapters.filter((other) => other !== chapter);
+            draw();
+          },
+        }, '✕'));
+    }));
+  }
+
+  const save = el('button', {
+    class: 'primary wide', type: 'button',
+    onclick: async () => {
+      const subject = {
+        code: existing?.code ?? code.value.trim().toUpperCase(),
+        name: name.value.trim(),
+        chapters: [
+          ...chapters.map(({ id, name: title }) => ({ id, name: title.trim() })),
+          ...more.value.split('\n').map((line) => line.trim().slice(0, 100)).filter(Boolean)
+            .map((title) => ({ id: backend.newQuestionId(), name: title })),
+        ],
+        hidden: hidden.checked,
+      };
+      problem.textContent = subjectProblem(subject, existing);
+      if (problem.textContent) return;
+      try {
+        await busy(save, 'Saving…', () => backend.saveSubject(subject));
+      } catch (error) {
+        problem.textContent = errorMessage(error);
+        return;
+      }
+      if (save.isConnected) showSubjects(`${subject.code} saved.`);
+    },
+  }, existing ? 'Save changes' : 'Add subject');
+
+  draw();
+  frame(4,
+    el('h1', { tabindex: '-1' }, existing ? `Edit ${existing.code}` : 'Add a subject'),
+    el('div', { class: 'panel' },
+      ...(existing ? [] : [field('Short code', code, '2 to 8 letters or numbers, such as FA3. You can’t change it later.')]),
+      field('Name', name),
+      ...(chapters.length ? [el('fieldset', {}, el('legend', {}, 'Chapters'), rows)] : []),
+      field(chapters.length ? 'Add more chapters' : 'Chapters', more, 'One chapter per line. You can paste a whole list.'),
+      el('label', { class: 'check' }, hidden, el('span', {}, 'Hide this subject from students')),
+      problem,
+      save,
+      el('button', { class: 'link', type: 'button', onclick: () => showSubjects() }, 'Cancel')));
+}
+
+function subjectProblem({ code, name, chapters, hidden }, existing) {
+  if (!/^[A-Z0-9]{2,8}$/.test(code)) return 'Use 2 to 8 letters or numbers for the code, with no spaces.';
+  if (!existing && backend.subjects.some((subject) => subject.code === code)) return `${code} is already there. Edit it instead.`;
+  if (!name) return 'Give the subject a name.';
+  if (chapters.some((chapter) => !chapter.name)) return 'Fill in or remove the empty chapter.';
+  if (new Set(chapters.map((chapter) => chapter.name.toLowerCase())).size < chapters.length) return 'Two chapters have the same name.';
+  if (chapters.length > 100) return 'A subject can have up to 100 chapters.';
+  if (hidden && !backend.subjects.some((subject) => subject.code !== code && !subject.hidden)) return 'Keep at least one subject visible.';
+  return '';
 }
 
 const STATUSES = [
