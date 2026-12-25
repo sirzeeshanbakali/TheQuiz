@@ -7,21 +7,20 @@
 
 :root {
   color-scheme: light;
-  --page: #e0f4ff;
+  --page: #f9ebe7;
   --surface: #ffffff;
-  --tint: #f0faff;
-  --ink: #08293f;
-  --muted: #46657a;
-  --rule: #c3e6f8;
-  --field: #6a93ab;
-  --accent: #0369a1;
-  --accent-deep: #075480;
+  --tint: #fdf6f4;
+  --ink: #2e0f08;
+  --muted: #745750;
+  --rule: #ecd3cc;
+  --field: #a17c73;
+  --accent: #791400;
+  --accent-deep: #560e00;
   --good: #0c7547;
   --good-bg: #e2f6ec;
-  --bad: #b3261e;
+  --bad: #c8102e;
   --bad-bg: #fdeceb;
-  --sky: #8ad8fd;
-  --sky-deep: #45bff5;
+  --amber: #ffd34d;
   --gutter: max(1.125rem, env(safe-area-inset-left), env(safe-area-inset-right));
 }
 
@@ -48,19 +47,18 @@ b, strong { font-weight: 600; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 
-/* The sky blue top. Its text is dark, because white is hard to read on sky blue.
-   Its rings echo the question timer. */
+/* The coloured top. Its rings echo the question timer. */
 .hero {
   position: relative;
   overflow: hidden;
   padding: 1.25rem max(var(--gutter), calc(50% - 21rem)) 3.25rem;
   background:
-    repeating-radial-gradient(circle at 100% 0, transparent 0 3.25rem, rgb(255 255 255 / 0.18) 3.25rem 3.4rem),
-    linear-gradient(150deg, var(--sky), var(--sky-deep));
-  color: var(--ink);
+    repeating-radial-gradient(circle at 100% 0, transparent 0 3.25rem, rgb(255 255 255 / 0.07) 3.25rem 3.4rem),
+    var(--accent);
+  color: #fff;
 }
-.intro { margin-top: 0.5rem; }
-.hero .link { color: var(--ink); }
+.intro { margin-top: 0.5rem; color: #ffe3db; }
+.hero .link { color: #fff; }
 
 /* The white sheet that slides over it */
 .sheet {
@@ -75,13 +73,13 @@ b, strong { font-weight: 600; }
 @media (min-width: 46rem) {
   body { background: var(--page); }
   .hero { padding-top: 2rem; }
-  .sheet { margin-bottom: 3rem; padding: 2rem 2rem 2.5rem; border-radius: 1.5rem; box-shadow: 0 1.25rem 3rem -1.5rem rgb(7 84 128 / 0.35); }
+  .sheet { margin-bottom: 3rem; padding: 2rem 2rem 2.5rem; border-radius: 1.5rem; box-shadow: 0 1.25rem 3rem -1.5rem rgb(86 14 0 / 0.35); }
 }
 
 /* Buttons and links */
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 :is(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.hero :focus-visible { outline-color: var(--ink); }
+.hero :focus-visible { outline-color: #fff; }
 
 .primary, .secondary {
   min-height: 3.25rem;
@@ -90,7 +88,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   border-radius: 0.875rem;
   font-weight: 600;
 }
-.primary { background: var(--accent); color: #fff; box-shadow: 0 0.5rem 1rem -0.5rem rgb(3 105 161 / 0.6); }
+.primary { background: var(--accent); color: #fff; box-shadow: 0 0.5rem 1rem -0.5rem rgb(121 20 0 / 0.6); }
 .primary:enabled:active { background: var(--accent-deep); }
 .secondary { background: var(--surface); color: var(--accent); }
 .secondary:enabled:active { background: var(--tint); }
@@ -153,11 +151,11 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 
 /* Quiz */
 .clock { display: flex; align-items: center; gap: 0.875rem; margin-top: 0.25rem; }
-.track { flex: 1; height: 0.625rem; overflow: hidden; border-radius: 1rem; background: rgb(255 255 255 / 0.6); }
-.fill { height: 100%; border-radius: 1rem; background: var(--accent-deep); transform-origin: left; }
+.track { flex: 1; height: 0.625rem; overflow: hidden; border-radius: 1rem; background: rgb(255 255 255 / 0.25); }
+.fill { height: 100%; border-radius: 1rem; background: #fff; transform-origin: left; }
 .seconds { min-width: 3.25rem; font-size: 1.25rem; font-weight: 700; text-align: right; }
-.low .fill { background: #a31515; }
-.low .seconds { color: #8c0f0f; }
+.low .fill { background: var(--amber); }
+.low .seconds { color: var(--amber); }
 
 .choose { margin-top: 0.5rem; color: var(--muted); }
 .options { display: grid; gap: 0.625rem; margin: 1.25rem 0; }
@@ -200,11 +198,11 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   margin: 1.25rem auto 0.5rem;
   border-radius: 50%;
   background:
-    radial-gradient(circle closest-side, var(--surface) 85%, transparent 86%),
-    conic-gradient(var(--accent-deep) var(--share), rgb(255 255 255 / 0.55) 0);
+    radial-gradient(circle closest-side, var(--accent-deep) 85%, transparent 86%),
+    conic-gradient(#fff var(--share), rgb(255 255 255 / 0.25) 0);
 }
 .total strong { font-size: 2.125rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
-.total span { color: var(--muted); font-size: 0.875rem; }
+.total span { color: #ffe3db; font-size: 0.875rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0 2rem; }
 .actions button { flex: 1 1 10rem; }
 .review { margin: 1rem 0 0; padding: 0; list-style: none; }
@@ -222,7 +220,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .board td:first-child { min-width: 2.75rem; font-weight: 600; }
 .board td:nth-child(2) { width: 100%; overflow-wrap: anywhere; }
 .board :is(th, td):nth-child(n + 3) { text-align: right; }
-.board tbody tr:nth-child(-n + 3) td:first-child { background: radial-gradient(circle closest-side, var(--sky) 96%, transparent) center / 2.125rem 2.125rem no-repeat; color: var(--accent-deep); text-align: center; }
+.board tbody tr:nth-child(-n + 3) td:first-child { background: radial-gradient(circle closest-side, #f3cdc2 96%, transparent) center / 2.125rem 2.125rem no-repeat; color: var(--accent-deep); text-align: center; }
 .board tbody tr:first-child td:first-child { background-image: radial-gradient(circle closest-side, var(--accent) 96%, transparent); color: #fff; }
 .board .me { background: var(--page); font-weight: 600; }
 
@@ -273,8 +271,8 @@ fieldset .hint { margin: 0 0 0.5rem; }
 }
 .tabs.wrap button { flex-basis: 4rem; }
 .tabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
-.nav-tabs button { border-color: transparent; background: rgb(255 255 255 / 0.6); font-size: 0.875rem; }
-.nav-tabs button[aria-pressed="true"] { background: var(--accent-deep); color: #fff; font-weight: 600; }
+.nav-tabs button { border-color: transparent; background: rgb(255 255 255 / 0.15); font-size: 0.875rem; }
+.nav-tabs button[aria-pressed="true"] { background: #fff; color: var(--accent); font-weight: 600; }
 @media (min-width: 46rem) { .nav-tabs { grid-template-columns: repeat(6, 1fr); } }
 
 /* Teacher panel */
