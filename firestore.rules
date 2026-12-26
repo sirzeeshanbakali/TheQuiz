@@ -26,6 +26,14 @@ service cloud.firestore {
       return isTeacher() || (signedIn() && hasAccess(myself()) && myself().get('batch', '') == batch);
     }
 
+    // Teachers and students without a course can use every subject.
+    // Everyone else can only use the subjects in their own course.
+    function canStudy(subject) {
+      return isTeacher() || (signedIn() && hasAccess(myself())
+        && (myself().get('course', '') == ''
+          || subject in get(/databases/$(database)/documents/courses/$(myself().course)).data.subjects));
+    }
+
     // Approved, not past the end date, and not logged in more recently elsewhere.
     // session holds the time of the account's newest log in.
     function hasAccess(user) {
@@ -63,7 +71,9 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if isTeacher();
       allow update: if isTeacher()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'expiresAt', 'batch'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'expiresAt', 'batch', 'course'])
+        && request.resource.data.get('course', '') is string
+        && request.resource.data.get('course', '').size() <= 40
         && request.resource.data.get('batch', '') is string
         && request.resource.data.get('batch', '').size() <= 40
         && request.resource.data.status in ['approved', 'blocked']
@@ -92,6 +102,17 @@ service cloud.firestore {
     match /teachers/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if isTeacher();
+    }
+
+    // A course is a name and the codes of the subjects in it.
+    match /courses/{course} {
+      allow get: if isTeacher() || (isMember() && myself().get('course', '') == course);
+      allow list, delete: if isTeacher();
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['name', 'subjects'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.subjects is list && request.resource.data.subjects.size() <= 100;
     }
 
     match /batches/{batch} {
@@ -128,7 +149,7 @@ service cloud.firestore {
     }
 
     match /questions/{id} {
-      allow read: if isMember();
+      allow read: if canStudy(resource.data.subject);
       allow create, update: if isTeacher() && validQuestion(request.resource.data);
       allow delete: if isTeacher();
     }
@@ -151,13 +172,13 @@ service cloud.firestore {
 
     // Students who aren't in a batch.
     match /leaderboards/{subject}/entries/{uid} {
-      allow read: if inBatch('');
-      allow create, update: if inBatch('') && canSaveEntry(subject, uid);
+      allow read: if inBatch('') && canStudy(subject);
+      allow create, update: if inBatch('') && canStudy(subject) && canSaveEntry(subject, uid);
     }
 
     match /leaderboards/{subject}/batches/{batch}/entries/{uid} {
-      allow read: if inBatch(batch);
-      allow create, update: if inBatch(batch) && canSaveEntry(subject, uid);
+      allow read: if inBatch(batch) && canStudy(subject);
+      allow create, update: if inBatch(batch) && canStudy(subject) && canSaveEntry(subject, uid);
     }
   }
 }

@@ -11,8 +11,9 @@ const BUILT_IN_SUBJECTS = [
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
-  user: null, // { uid, name, email, teacher, status, expiresAt, batch, phone, country, elsewhere }; name is null until sign-up is finished
+  user: null, // { uid, name, email, teacher, status, expiresAt, batch, course, phone, country, elsewhere }; name is null until sign-up is finished
   subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
+  course: null, // { name, subjects: [code] } for a student in a course, or null to use every subject
   cache: new Map(), // subject code → questions, to save repeat downloads
 
   async start() {
@@ -39,12 +40,13 @@ const backend = {
       this.db.doc(`teachers/${account.uid}`).get({ source: 'server' }),
       account.getIdTokenResult(),
     ]));
-    const { name = null, email, status = 'pending', expiresAt = null, batch = '', phone = '', country = '', session = 0 } = profile.data() ?? {};
+    const { name = null, email, status = 'pending', expiresAt = null, batch = '', course = '', phone = '', country = '', session = 0 } = profile.data() ?? {};
     const loggedInAt = Number(token.claims.auth_time);
     this.user = {
       uid: account.uid, name, email: account.email, teacher: teacher.exists, status,
       expiresAt: expiresAt?.toDate() ?? null,
       batch, // batch id, or '' for none
+      course, // course id, or '' for every subject
       phone, // international, such as +923001234567
       country, // two letters, such as PK
       elsewhere: !teacher.exists && session > loggedInAt, // logged in on another device since
@@ -59,6 +61,12 @@ const backend = {
   },
 
   async loadSubjects() {
+    const { teacher, course } = this.user;
+    this.course = null;
+    if (course && !teacher) {
+      const found = await inTime(this.db.doc(`courses/${course}`).get({ source: 'server' }));
+      this.course = { name: '', subjects: [], ...found.data() };
+    }
     let docs = [];
     try {
       ({ docs } = await inTime(this.db.collection('subjects').get({ source: 'server' })));
@@ -130,6 +138,7 @@ const backend = {
     await this.auth.signOut();
     this.user = null;
     this.subjects = BUILT_IN_SUBJECTS;
+    this.course = null;
     this.cache.clear();
   },
 
@@ -154,17 +163,40 @@ const backend = {
     const staff = new Set(teachers.docs.map((doc) => doc.id));
     return people.docs
       .filter((doc) => !staff.has(doc.id))
-      .map((doc) => ({ status: 'pending', email: '', batch: '', phone: '', country: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
+      .map((doc) => ({ status: 'pending', email: '', batch: '', course: '', phone: '', country: '', ...doc.data(), expiresAt: doc.data().expiresAt?.toDate() ?? null, uid: doc.id }))
       .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
   },
 
   /** Give access until a date, or with no end if it's null. */
-  async approve(uid, expiresAt, batch) {
-    await inTime(this.db.doc(`users/${uid}`).update({ status: 'approved', expiresAt, batch }));
+  async approve(uid, expiresAt, batch, course) {
+    await inTime(this.db.doc(`users/${uid}`).update({ status: 'approved', expiresAt, batch, course }));
   },
 
   async block(uid) {
     await inTime(this.db.doc(`users/${uid}`).update({ status: 'blocked' }));
+  },
+
+  /** Every course, by name. For teachers. */
+  async courses() {
+    const found = await inTime(this.db.collection('courses').get({ source: 'server' }));
+    return found.docs.map((doc) => ({ id: doc.id, ...doc.data() })).sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  async saveCourse({ id, name, subjects }) {
+    await inTime(this.db.doc(`courses/${id}`).set({ name, subjects }));
+  },
+
+  async deleteCourse(id) {
+    await inTime(this.db.doc(`courses/${id}`).delete());
+  },
+
+  /** Put many students in one course. */
+  async moveStudents(uids, course) {
+    for (let i = 0; i < uids.length; i += 100) {
+      const batch = this.db.batch();
+      for (const uid of uids.slice(i, i + 100)) batch.update(this.db.doc(`users/${uid}`), { course });
+      await inTime(batch.commit());
+    }
   },
 
   /** Every batch, newest first. For teachers. */

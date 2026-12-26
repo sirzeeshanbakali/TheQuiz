@@ -30,6 +30,12 @@ In the teacher panel, open **Subjects** to add a subject or edit a subject's cha
 
 Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.
 
+### Use courses
+
+A course, such as ACCA, CA or CIMA, is a group of subjects. Open **Subjects**, then **Manage courses**, to add one and tick its subjects. Then choose a student's course when you approve them or change their access. They can only use the subjects in it, and the security rules enforce this.
+
+Each student has one course, or **Every course**. Students approved before you added courses keep every subject until you move them, which you can do all at once from **Manage courses**. A new subject only reaches students in a course once you tick it there.
+
 ### Approve students
 
 New students see a waiting page until a teacher approves them. In the teacher panel, open **Students**, find the person by name or email, tap **Approve** and choose how long their access lasts. It ends by itself after that day, and the student moves to **Ended**, where you can renew it. Renewing before the end date adds to the time left. **Block** takes access away at once, and you can undo it at any time. Sharing the link doesn't let anyone in without approval.
