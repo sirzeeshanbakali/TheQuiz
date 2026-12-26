@@ -487,6 +487,8 @@ function showSubjects(message = '') {
   frame(4,
     el('h1', { tabindex: '-1' }, 'Subjects'),
     el('p', { class: 'good', role: 'status' }, message),
+    el('button', { class: 'secondary wide', type: 'button', onclick: () => showCourses() }, 'Manage courses'),
+    el('p', { class: 'hint' }, 'Group subjects into courses, such as ACCA or CIMA.'),
     el('ul', { class: 'items' }, ...backend.subjects.map((subject) => el('li', {},
       el('h3', {}, `${subject.code} ${subject.name}`),
       el('p', { class: 'muted' }, [
@@ -549,7 +551,7 @@ function editSubject(existing = null) {
         problem.textContent = errorMessage(error);
         return;
       }
-      if (save.isConnected) showSubjects(`${subject.code} saved.`);
+      if (save.isConnected) showSubjects(`${subject.code} saved.${existing ? '' : ' If you use courses, add it to one.'}`);
     },
   }, existing ? 'Save changes' : 'Add subject');
 
@@ -578,6 +580,126 @@ function subjectProblem({ code, name, chapters, hidden }, existing) {
   return '';
 }
 
+/** Students in a course only see its subjects. */
+async function showCourses(message = '') {
+  const body = el('div', {}, el('p', { class: 'muted' }, 'Loading…'));
+  frame(4,
+    el('div', { class: 'bar' },
+      el('h1', { tabindex: '-1' }, 'Courses'),
+      el('button', { class: 'link', type: 'button', onclick: () => showSubjects() }, 'All subjects')),
+    el('p', { class: 'intro' }, 'Students only see the subjects in their own course. Choose it when you approve them.'),
+    el('p', { class: 'good', role: 'status' }, message),
+    body);
+  try {
+    const [courses, students] = await Promise.all([backend.courses(), backend.students()]);
+    const inside = (id) => students.filter(({ course, status }) => course === id && status !== 'pending');
+
+    function row(course) {
+      const alert = el('p', { class: 'bad', role: 'alert' });
+      const count = inside(course.id).length;
+      const remove = el('button', {
+        class: 'link danger', type: 'button', 'aria-label': `Delete: ${course.name}`,
+        onclick: async () => {
+          if (count) {
+            alert.textContent = `Move its ${count === 1 ? 'student' : `${count} students`} to another course first, including any who are blocked or whose access has ended.`;
+            return;
+          }
+          if (!confirm(`Delete “${course.name}”? Its subjects and questions stay.`)) return;
+          try {
+            await busy(remove, 'Deleting…', () => backend.deleteCourse(course.id));
+          } catch (error) {
+            alert.textContent = errorMessage(error);
+            return;
+          }
+          if (remove.isConnected) showCourses(`${course.name} deleted.`);
+        },
+      }, 'Delete');
+      return el('li', {},
+        el('h3', {}, course.name),
+        el('p', {}, course.subjects.join(', ')),
+        el('p', { class: 'muted' }, `${count} ${count === 1 ? 'student' : 'students'}`),
+        el('div', { class: 'row' },
+          el('button', { class: 'link', type: 'button', 'aria-label': `Edit: ${course.name}`, onclick: () => editCourse(courses, course) }, 'Edit'),
+          remove),
+        alert);
+    }
+
+    /** Students approved before there were courses can use every subject until they're moved. */
+    function withoutCourse() {
+      const people = inside('');
+      const who = people.length === 1 ? '1 student' : `${people.length} students`;
+      const target = el('select', { 'aria-label': 'Course to move them to' }, ...courses.map(({ id, name }) => el('option', { value: id }, name)));
+      const alert = el('p', { class: 'bad', role: 'alert' });
+      const move = el('button', {
+        class: 'primary', type: 'button',
+        onclick: async () => {
+          const { name } = courses.find(({ id }) => id === target.value);
+          if (!confirm(`Move ${who} to ${name}? They’ll only see its subjects.`)) return;
+          try {
+            await busy(move, 'Moving…', () => backend.moveStudents(people.map(({ uid }) => uid), target.value));
+          } catch (error) {
+            alert.textContent = errorMessage(error);
+            return;
+          }
+          if (move.isConnected) showCourses(`${who} moved to ${name}.`);
+        },
+      }, 'Move all');
+      return el('li', {},
+        el('h3', {}, 'Every course'),
+        el('p', { class: 'muted' }, `${who} with every subject`),
+        el('div', { class: 'move access' }, target, move),
+        alert);
+    }
+
+    body.replaceChildren(
+      el('button', { class: 'primary wide', type: 'button', onclick: () => editCourse(courses) }, 'Add course'),
+      el('ul', { class: 'items' }, ...courses.map(row), ...(courses.length && inside('').length ? [withoutCourse()] : [])));
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+  }
+}
+
+function editCourse(courses, existing = null) {
+  const id = existing?.id ?? backend.newQuestionId();
+  const name = el('input', { type: 'text', maxlength: 60, autocomplete: 'off' });
+  name.value = existing?.name ?? '';
+  const boxes = backend.subjects.map((subject) => {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = existing?.subjects.includes(subject.code) ?? false;
+    return { code: subject.code, box, node: el('label', { class: 'check' }, box, el('span', {}, `${subject.code} ${subject.name}`)) };
+  });
+  const problem = el('p', { class: 'bad problem', role: 'alert' });
+  const save = el('button', {
+    class: 'primary wide', type: 'button',
+    onclick: async () => {
+      const title = name.value.trim().replace(/\s+/g, ' ');
+      const subjects = boxes.filter(({ box }) => box.checked).map(({ code }) => code);
+      const taken = courses.some((course) => course.id !== id && course.name.toLowerCase() === title.toLowerCase());
+      problem.textContent = !title ? 'Give the course a name.'
+        : taken ? 'There’s already a course with that name.'
+          : !subjects.length ? 'Choose at least one subject.' : '';
+      if (problem.textContent) return;
+      try {
+        await busy(save, 'Saving…', () => backend.saveCourse({ id, name: title, subjects }));
+      } catch (error) {
+        problem.textContent = errorMessage(error);
+        return;
+      }
+      if (save.isConnected) showCourses(`${title} saved.`);
+    },
+  }, existing ? 'Save changes' : 'Add course');
+
+  frame(4,
+    el('h1', { tabindex: '-1' }, existing ? `Edit ${existing.name}` : 'Add a course'),
+    el('div', { class: 'panel' },
+      field('Course name', name, 'For example, ACCA. Students see this name.'),
+      el('fieldset', {}, el('legend', {}, 'Subjects'),
+        el('p', { class: 'hint' }, 'A subject can be in more than one course.'), ...boxes.map(({ node }) => node)),
+      problem,
+      save,
+      el('button', { class: 'link', type: 'button', onclick: () => showCourses() }, 'Cancel')));
+}
+
 const GROUPS = [
   { id: 'pending', label: 'Waiting', empty: 'Nobody is waiting for approval.' },
   { id: 'approved', label: 'Approved', empty: 'No approved students yet.' },
@@ -594,6 +716,7 @@ const LENGTHS = [
 ];
 const LAST_LENGTH = 'teacherLength';
 const LAST_BATCH = 'teacherBatch';
+const LAST_COURSE = 'teacherCourse';
 
 function groupOf({ status, expiresAt }) {
   return status === 'approved' && expiresAt && expiresAt <= new Date() ? 'ended' : status;
@@ -617,8 +740,9 @@ async function showStudents() {
 
   let students;
   let batches;
+  let courses;
   try {
-    [students, batches] = await Promise.all([backend.students(), backend.batches()]);
+    [students, batches, courses] = await Promise.all([backend.students(), backend.batches(), backend.courses()]);
   } catch (error) {
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
     return;
@@ -627,6 +751,10 @@ async function showStudents() {
   const batchNames = new Map([['', 'No batch'], ...batches.map(({ id, name }) => [id, name])]);
   const batchOptions = () => [...batchNames].map(([id, name]) => el('option', { value: id }, name));
   const batchFilter = el('select', { onchange: () => draw() }, el('option', { value: 'all' }, 'All batches'), ...batchOptions());
+
+  const courseNames = new Map([...courses.map(({ id, name }) => [id, name]), ['', 'Every course']]);
+  const courseOptions = () => [...courseNames].map(([id, name]) => el('option', { value: id }, name));
+  const courseFilter = el('select', { onchange: () => draw() }, el('option', { value: 'all' }, 'All students'), ...courseOptions());
 
   let group = 'pending';
   const search = el('input', { type: 'text', inputmode: 'search', autocomplete: 'off', oninput: () => draw() });
@@ -640,14 +768,15 @@ async function showStudents() {
       tab.textContent = `${label} ${students.filter((student) => groupOf(student) === id).length}`;
       tab.setAttribute('aria-pressed', String(id === group));
     });
-    const inFilter = (student) => batchFilter.value === 'all' || student.batch === batchFilter.value;
+    const inFilter = (student) => (batchFilter.value === 'all' || student.batch === batchFilter.value)
+      && (courseFilter.value === 'all' || student.course === courseFilter.value);
     const words = search.value.trim().toLowerCase();
     const shown = students.filter((student) => groupOf(student) === group && inFilter(student)
       && `${student.name} ${student.email} ${student.phone} ${countryName(student.country)}`.toLowerCase().includes(words));
     // Whoever needs renewing first goes at the top.
     if (group === 'approved') shown.sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
     list.replaceChildren(...(shown.length ? shown.map(row)
-      : [el('li', {}, words || batchFilter.value !== 'all' ? 'No matches in this list.' : GROUPS.find(({ id }) => id === group).empty)]));
+      : [el('li', {}, words || batchFilter.value !== 'all' || courseFilter.value !== 'all' ? 'No matches in this list.' : GROUPS.find(({ id }) => id === group).empty)]));
   }
 
   function row(student) {
@@ -695,6 +824,10 @@ async function showStudents() {
     const batch = el('select', {}, ...batchOptions());
     batch.value = now === 'pending' ? localStorage.getItem(LAST_BATCH) ?? '' : student.batch;
     if (batch.selectedIndex < 0) batch.value = '';
+    // A new student's course has to be chosen, so nobody gets every subject by accident.
+    const course = el('select', {}, ...(now === 'pending' ? [el('option', { value: 'choose' }, 'Choose a course')] : []), ...courseOptions());
+    course.value = now === 'pending' ? localStorage.getItem(LAST_COURSE) ?? 'choose' : student.course;
+    if (course.selectedIndex < 0) course.selectedIndex = 0;
     const day = el('input', { type: 'date', 'aria-label': 'Last day of access', oninput: preview });
     const result = el('p', { class: 'hint' });
     const save = el('button', {
@@ -705,11 +838,17 @@ async function showStudents() {
           problem.textContent = 'Choose a date from today onwards.';
           return;
         }
+        if (courses.length && course.value === 'choose') {
+          problem.textContent = 'Choose the student’s course.';
+          return;
+        }
+        const chosen = courses.length ? course.value : student.course;
+        if (courses.length) localStorage.setItem(LAST_COURSE, chosen);
         if (now !== 'approved') localStorage.setItem(LAST_LENGTH, length.value === 'date' ? '1' : length.value);
         localStorage.setItem(LAST_BATCH, batch.value);
         change(save, async () => {
-          await backend.approve(student.uid, end, batch.value);
-          Object.assign(student, { status: 'approved', expiresAt: end, batch: batch.value });
+          await backend.approve(student.uid, end, batch.value, chosen);
+          Object.assign(student, { status: 'approved', expiresAt: end, batch: batch.value, course: chosen });
         }, () => (end ? `${student.name} has access until ${formatDate(end)}.` : `${student.name} has access with no end date.`));
       },
     }, now === 'approved' ? 'Save' : approveLabel);
@@ -730,6 +869,7 @@ async function showStudents() {
     }
     preview();
     form.append(
+      ...(courses.length ? [field('Course', course)] : []),
       ...(batches.length ? [field('Batch', batch)] : []),
       field('Access for', length), day, result,
       el('div', { class: 'row' }, save,
@@ -747,13 +887,14 @@ async function showStudents() {
           class: 'link', href: `https://wa.me/${student.phone.slice(1)}`, target: '_blank', rel: 'noopener', 'aria-label': `WhatsApp ${student.name}`,
         }, `WhatsApp ${student.phone}`), ` ${countryName(student.country)}`)
         : el('p', { class: 'muted' }, 'WhatsApp number appears after they next open the site'),
+      ...(courses.length && now !== 'pending' ? [el('p', { class: 'muted' }, courseNames.get(student.course) ?? 'Course deleted')] : []),
       ...(batches.length && now !== 'pending' ? [el('p', { class: 'muted' }, batchNames.get(student.batch) ?? 'No batch')] : []),
       el('p', { class: 'muted' }, access ?? `Signed up ${formatDate(student.createdAt.toDate())}`),
       buttons, form, problem);
   }
 
   body.replaceChildren(el('div', { class: 'tabs main' }, ...tabs), field('Find a student', search, 'By name, email, WhatsApp number or country.'),
-    ...(batches.length ? [field('Batch', batchFilter)] : []), note, list);
+    ...(courses.length ? [field('Course', courseFilter)] : []), ...(batches.length ? [field('Batch', batchFilter)] : []), note, list);
   draw();
 }
 

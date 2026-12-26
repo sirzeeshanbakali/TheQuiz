@@ -227,7 +227,8 @@ function logOutButton() {
 }
 
 function showHome(problem = '') {
-  const { user } = backend;
+  const { user, course } = backend;
+  const subjects = openSubjects();
   const nav = user ? [el('nav', { class: 'account' },
     el('span', { class: 'who' }, user.name),
     ...(user.teacher ? [el('a', { class: 'link', href: 'teacher.html' }, 'Teacher panel')] : []),
@@ -237,15 +238,17 @@ function showHome(problem = '') {
     el('h1', { tabindex: '-1' }, 'Pick a subject'),
     el('p', { class: 'intro' },
       `${QUESTIONS_PER_QUIZ} questions, ${SECONDS_PER_QUESTION} seconds each. You’ll see an explanation after every answer.`),
+    ...(course?.name ? [el('p', { class: 'intro' }, `Your course: ${course.name}.`)] : []),
     ...(user?.expiresAt && !user.teacher ? [el('p', { class: 'intro' }, `Your access lasts until ${formatDate(user.expiresAt)}.`)] : []),
     el('p', { class: 'bad', role: 'alert' }, problem),
-    el('ul', { class: 'subjects' }, ...openSubjects().map((subject) =>
+    ...(subjects.length ? [] : [el('p', {}, 'Your course has no subjects yet. Ask your teacher.')]),
+    el('ul', { class: 'subjects' }, ...subjects.map((subject) =>
       el('li', {},
         el('button', { class: 'subject', type: 'button', onclick: () => showSubject(subject) },
           el('b', {}, subject.code),
           el('span', {}, subject.name),
           el('span', { 'aria-hidden': 'true' }, '→'))))),
-    ...(user ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(openSubjects()[0]) }, 'Leaderboard')] : []),
+    ...(user && subjects.length ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(subjects[0]) }, 'Leaderboard')] : []),
     ...(user && !user.teacher ? [changeNumberButton()] : [])
   );
 }
@@ -271,7 +274,7 @@ async function pickQuestions(code, plan) {
 }
 
 async function startQuiz(subject, plan) {
-  const questions = await loadOrGoHome(() => pickQuestions(subject.code, plan));
+  const questions = await loadOrGoHome(subject, () => pickQuestions(subject.code, plan));
   if (!questions) return;
   if (!questions.length) {
     showHome(`${subject.code} has no questions yet.`);
@@ -282,11 +285,19 @@ async function startQuiz(subject, plan) {
 }
 
 function openSubjects() {
-  return backend.subjects.filter(({ hidden }) => !hidden);
+  const { course } = backend;
+  return backend.subjects.filter(({ code, hidden }) => !hidden && (!course || course.subjects.includes(code)));
+}
+
+/** Whether this person can still use a subject. If not, go to the home page and say why. */
+function stillOpen({ code }) {
+  if (openSubjects().some((subject) => subject.code === code)) return true;
+  showHome(`You don’t have ${code} any more. Ask your teacher if that’s wrong.`);
+  return false;
 }
 
 /** Load a subject's questions, handling errors. Returns null if the screen has moved on. */
-async function loadOrGoHome(load) {
+async function loadOrGoHome(subject, load) {
   show(el('p', { class: 'intro', tabindex: '-1' }, 'Loading questions…'));
   try {
     // Questions may already be downloaded, so check access each time.
@@ -295,6 +306,7 @@ async function loadOrGoHome(load) {
       showStart();
       return null;
     }
+    if (!stillOpen(subject)) return null;
     return await load();
   } catch (error) {
     if (!await lostAccess(error)) showHome(errorMessage(error));
@@ -308,7 +320,7 @@ async function showSubject(subject) {
     startQuiz(subject, FULL_QUIZ);
     return;
   }
-  const added = await loadOrGoHome(() => backend.questions(subject.code));
+  const added = await loadOrGoHome(subject, () => backend.questions(subject.code));
   if (!added) return;
   const chapters = subject.chapters.map((chapter) => ({
     ...chapter, count: added.filter((question) => question.chapter === chapter.id).length,
@@ -570,11 +582,12 @@ async function showLeaderboard(subject) {
     body
   );
   try {
-    await backend.refreshUser(); // the batch may have changed
+    await backend.refreshUser(); // the batch or course may have changed
     if (!backend.approved) {
       showStart();
       return;
     }
+    if (!stillOpen(subject)) return;
     const { top, mine, batchName } = await backend.leaderboard(subject.code);
     if (batchName) intro.textContent = `Best full quizzes in your batch, ${batchName}. Ties go to the fastest time.`;
     if (!top.length) {
