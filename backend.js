@@ -75,14 +75,29 @@ const backend = {
       if (error.code !== 'permission-denied') throw error;
       console.warn('Could not read subjects. Publish the latest firestore.rules.', error);
     }
-    const saved = new Map(docs.map((doc) => [doc.id, { code: doc.id, ...doc.data() }]));
+    const saved = new Map(docs.map((doc) => [doc.id, { code: doc.id, saved: true, ...doc.data() }]));
     const builtIn = BUILT_IN_SUBJECTS.map((subject) => saved.get(subject.code) ?? subject);
     const added = [...saved.values()].filter(({ code }) => !BUILT_IN_SUBJECTS.some((subject) => subject.code === code));
-    this.subjects = [...builtIn, ...added];
+    // Subjects the teacher has arranged come first, in that order.
+    const place = ({ order }) => order ?? Number.MAX_SAFE_INTEGER;
+    this.subjects = [...builtIn, ...added].sort((a, b) => place(a) - place(b));
   },
 
-  async saveSubject({ code, name, chapters, hidden }) {
-    await inTime(this.db.doc(`subjects/${code}`).set({ name, chapters, hidden }));
+  async saveSubject({ code, name, chapters, hidden, order }) {
+    await inTime(this.db.doc(`subjects/${code}`).set({ name, chapters, hidden, ...(order === undefined ? {} : { order }) }));
+    await this.loadSubjects();
+  },
+
+  /** Save the order subjects are shown in, given every code. */
+  async arrangeSubjects(codes) {
+    const batch = this.db.batch();
+    codes.forEach((code, order) => {
+      const { name, chapters, hidden, saved } = this.subjects.find((subject) => subject.code === code);
+      const ref = this.db.doc(`subjects/${code}`);
+      if (saved) batch.update(ref, { order });
+      else batch.set(ref, { name, chapters, hidden, order });
+    });
+    await inTime(batch.commit());
     await this.loadSubjects();
   },
 

@@ -322,6 +322,8 @@ async function showSubject(subject) {
   }
   const added = await loadOrGoHome(subject, () => backend.questions(subject.code));
   if (!added) return;
+  // Loading also fetched the newest chapter names and order.
+  subject = backend.subjects.find(({ code }) => code === subject.code);
   const chapters = subject.chapters.map((chapter) => ({
     ...chapter, count: added.filter((question) => question.chapter === chapter.id).length,
   }));

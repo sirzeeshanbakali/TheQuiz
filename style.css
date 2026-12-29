@@ -279,7 +279,12 @@ fieldset .hint { margin: 0 0 0.5rem; }
 .answer-row { display: grid; grid-template-columns: 2.5rem 1fr auto; align-items: center; margin-bottom: 0.5rem; }
 .answer-row .pick { display: grid; place-items: center start; min-height: 3rem; margin: 0; }
 .answer-row > span { display: flex; align-items: center; min-height: 3rem; }
-.chapter-row { display: grid; grid-template-columns: 1fr auto auto; margin-bottom: 0.5rem; }
+.chapter-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; margin-bottom: 0.5rem; border-radius: 0.75rem; background: var(--surface); }
+textarea.long { min-height: 3.125rem; overflow: hidden; resize: none; field-sizing: fixed; }
+.items .movable { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.5rem; background: var(--surface); }
+.handle { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dragging { position: relative; z-index: 2; box-shadow: 0 0.5rem 1.5rem rgb(86 14 0 / 0.3); }
+.dragging .handle { cursor: grabbing; }
 .icon { width: 2.75rem; min-height: 3rem; border: 0; background: none; color: var(--muted); font-size: 1.25rem; }
 .icon:disabled { opacity: 0.35; cursor: default; }
 .items { margin: 1rem 0 1.5rem; padding: 0; list-style: none; }
