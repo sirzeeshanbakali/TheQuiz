@@ -483,26 +483,160 @@ function questionList(questions, subject) {
   }
 }
 
+const DRAG_HINT = 'Drag ⠿ up or down to change the order, or tap it to move one place up.';
+
+/**
+ * A handle that moves an item within its list by dragging, tapping or arrow keys.
+ * done runs after each move. The item itself never leaves the page during a drag,
+ * because that would end the drag, so its neighbours move around it instead.
+ */
+function dragHandle(item, name, done) {
+  let drag = null; // { pointer, y, grab, next, moved, frame }
+
+  const up = () => item.previousElementSibling && item.after(item.previousElementSibling);
+  const down = () => item.nextElementSibling && item.before(item.nextElementSibling);
+
+  function place() {
+    item.style.transform = '';
+    const top = drag.y - drag.grab;
+    const height = item.offsetHeight;
+    const middle = (node) => node.getBoundingClientRect().top + node.offsetHeight / 2;
+    while (item.previousElementSibling && top < middle(item.previousElementSibling)) up();
+    while (item.nextElementSibling && top + height > middle(item.nextElementSibling)) down();
+    item.style.transform = `translateY(${top - item.getBoundingClientRect().top}px)`;
+  }
+
+  // Scroll when the item is held near the top or bottom of the screen.
+  function follow() {
+    if (!item.isConnected) return;
+    // The closer to the edge, the faster it goes. It only goes the way the item is being dragged.
+    const past = drag.y < drag.start ? Math.min(0, drag.y - 60) : Math.max(0, drag.y - innerHeight + 60);
+    const step = Math.round(past / 7);
+    if (drag.moved) {
+      if (step) scrollBy(0, step);
+      place();
+    }
+    drag.frame = requestAnimationFrame(follow);
+  }
+
+  function finish(event) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    cancelAnimationFrame(drag.frame);
+    item.style.transform = '';
+    item.classList.remove('dragging');
+    const { next, moved } = drag;
+    drag = null;
+    handle.dataset.dragged = moved ? 'yes' : '';
+    if (moved && item.nextElementSibling !== next) done();
+  }
+
+  const handle = el('button', {
+    class: 'icon handle', type: 'button', 'aria-label': `Move ${name} up`,
+    onpointerdown: (event) => {
+      if (drag || event.button) return;
+      handle.setPointerCapture(event.pointerId);
+      drag = {
+        pointer: event.pointerId, y: event.clientY, start: event.clientY,
+        grab: event.clientY - item.getBoundingClientRect().top, next: item.nextElementSibling, moved: false,
+      };
+      drag.frame = requestAnimationFrame(follow);
+    },
+    onpointermove: (event) => {
+      if (!drag || event.pointerId !== drag.pointer) return;
+      drag.y = event.clientY;
+      if (!drag.moved && Math.abs(drag.y - drag.start) > 5) {
+        drag.moved = true;
+        item.classList.add('dragging');
+      }
+    },
+    onpointerup: finish,
+    onpointercancel: finish,
+    onclick: () => {
+      const dragged = handle.dataset.dragged;
+      handle.dataset.dragged = '';
+      if (dragged || !item.previousElementSibling) return;
+      up();
+      done();
+    },
+    onkeydown: (event) => {
+      const move = { ArrowUp: up, ArrowDown: down }[event.key];
+      if (!move) return;
+      event.preventDefault();
+      const next = item.nextElementSibling;
+      move();
+      if (item.nextElementSibling !== next) done();
+    },
+  }, '⠿');
+  return handle;
+}
+
+/** A one-line text box that grows, so a long name is always shown in full. */
+function longInput(value, max, props = {}) {
+  const box = el('textarea', { class: 'long', rows: 1, maxlength: max, autocomplete: 'off', ...props });
+  const grow = () => {
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+  };
+  box.value = value;
+  box.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
+  box.addEventListener('input', grow);
+  new ResizeObserver(grow).observe(box);
+  return box;
+}
+
+const oneLine = (text) => text.trim().replace(/\s+/g, ' ');
+
 function showSubjects(message = '') {
+  const status = el('p', { class: 'good', role: 'status' }, message);
+  const problem = el('p', { class: 'bad problem', role: 'alert' });
+  let saving = Promise.resolve();
+  const list = el('ul', { class: 'items' }, ...backend.subjects.map((subject) => {
+    const item = el('li', { class: 'movable', 'data-code': subject.code });
+    item.append(
+      el('div', {},
+        el('h3', {}, `${subject.code} ${subject.name}`),
+        el('p', { class: 'muted' }, [
+          `${subject.chapters.length} ${subject.chapters.length === 1 ? 'chapter' : 'chapters'}`,
+          ...(subject.hidden ? ['Hidden from students'] : []),
+        ].join(' · ')),
+        el('button', {
+          class: 'link', type: 'button', 'aria-label': `Edit ${subject.code}`,
+          onclick: () => editSubject(backend.subjects.find(({ code }) => code === subject.code)),
+        }, 'Edit name and chapters')),
+      dragHandle(item, subject.code, saveOrder));
+    return item;
+  }));
+
+  /** Save after each move, one at a time so the last move wins. */
+  function saveOrder() {
+    const codes = [...list.children].map((item) => item.dataset.code);
+    status.textContent = 'Saving the order…';
+    problem.textContent = '';
+    saving = saving.then(async () => {
+      try {
+        await backend.arrangeSubjects(codes);
+        status.textContent = 'Order saved.';
+      } catch (error) {
+        status.textContent = '';
+        problem.textContent = `The new order wasn’t saved. ${errorMessage(error)}`;
+      }
+    });
+  }
+
   frame(4,
     el('h1', { tabindex: '-1' }, 'Subjects'),
-    el('p', { class: 'good', role: 'status' }, message),
+    status,
     el('button', { class: 'secondary wide', type: 'button', onclick: () => showCourses() }, 'Manage courses'),
     el('p', { class: 'hint' }, 'Group subjects into courses, such as ACCA or CIMA.'),
-    el('ul', { class: 'items' }, ...backend.subjects.map((subject) => el('li', {},
-      el('h3', {}, `${subject.code} ${subject.name}`),
-      el('p', { class: 'muted' }, [
-        `${subject.chapters.length} ${subject.chapters.length === 1 ? 'chapter' : 'chapters'}`,
-        ...(subject.hidden ? ['Hidden from students'] : []),
-      ].join(' · ')),
-      el('button', { class: 'link', type: 'button', 'aria-label': `Edit ${subject.code}`, onclick: () => editSubject(subject) }, 'Edit name and chapters')))),
+    ...(backend.subjects.length > 1 ? [el('p', { class: 'hint' }, `${DRAG_HINT} Students see subjects in this order.`)] : []),
+    problem,
+    list,
     el('button', { class: 'primary wide', type: 'button', onclick: () => editSubject() }, 'Add subject'));
 }
 
 function editSubject(existing = null) {
   const code = el('input', { type: 'text', maxlength: 8, autocapitalize: 'characters', autocomplete: 'off' });
-  const name = el('input', { type: 'text', maxlength: 80, autocomplete: 'off' });
-  name.value = existing?.name ?? '';
+  const name = longInput(existing?.name ?? '', 80);
   const hidden = el('input', { type: 'checkbox' });
   hidden.checked = existing?.hidden ?? false;
   let chapters = (existing?.chapters ?? []).map((chapter) => ({ ...chapter }));
@@ -511,14 +645,15 @@ function editSubject(existing = null) {
   const problem = el('p', { class: 'bad problem', role: 'alert' });
 
   function draw() {
-    rows.replaceChildren(...chapters.map((chapter, i) => {
-      const input = el('input', { type: 'text', maxlength: 100, 'aria-label': `Chapter ${i + 1}`, oninput: () => { chapter.name = input.value; } });
-      input.value = chapter.name;
-      return el('div', { class: 'chapter-row' }, input,
-        el('button', {
-          class: 'icon', type: 'button', disabled: i === 0, 'aria-label': `Move ${chapter.name} up`,
-          onclick: () => { [chapters[i - 1], chapters[i]] = [chapters[i], chapters[i - 1]]; draw(); },
-        }, '↑'),
+    const nodes = new Map(chapters.map((chapter) => {
+      const input = longInput(chapter.name, 100, { oninput: () => { chapter.name = input.value; } });
+      const row = el('div', { class: 'chapter-row movable' });
+      row.append(
+        dragHandle(row, chapter.name, () => {
+          chapters = [...rows.children].map((node) => nodes.get(node));
+          number();
+        }),
+        input,
         el('button', {
           class: 'icon', type: 'button', 'aria-label': `Remove ${chapter.name}`,
           onclick: () => {
@@ -527,7 +662,14 @@ function editSubject(existing = null) {
             draw();
           },
         }, '✕'));
+      return [row, chapter];
     }));
+    rows.replaceChildren(...nodes.keys());
+    number();
+  }
+
+  function number() {
+    [...rows.children].forEach((row, i) => row.querySelector('textarea').setAttribute('aria-label', `Chapter ${i + 1}`));
   }
 
   const save = el('button', {
@@ -535,9 +677,10 @@ function editSubject(existing = null) {
     onclick: async () => {
       const subject = {
         code: existing?.code ?? code.value.trim().toUpperCase(),
-        name: name.value.trim(),
+        name: oneLine(name.value),
+        order: existing?.order,
         chapters: [
-          ...chapters.map(({ id, name: title }) => ({ id, name: title.trim() })),
+          ...chapters.map(({ id, name: title }) => ({ id, name: oneLine(title) })),
           ...more.value.split('\n').map((line) => line.trim().slice(0, 100)).filter(Boolean)
             .map((title) => ({ id: backend.newQuestionId(), name: title })),
         ],
@@ -561,7 +704,7 @@ function editSubject(existing = null) {
     el('div', { class: 'panel' },
       ...(existing ? [] : [field('Short code', code, '2 to 8 letters or numbers, such as FA3. You can’t change it later.')]),
       field('Name', name),
-      ...(chapters.length ? [el('fieldset', {}, el('legend', {}, 'Chapters'), rows)] : []),
+      ...(chapters.length ? [el('fieldset', {}, el('legend', {}, 'Chapters'), el('p', { class: 'hint' }, `${DRAG_HINT} Then save.`), rows)] : []),
       field(chapters.length ? 'Add more chapters' : 'Chapters', more, 'One chapter per line. You can paste a whole list.'),
       el('label', { class: 'check' }, hidden, el('span', {}, 'Hide this subject from students')),
       problem,
