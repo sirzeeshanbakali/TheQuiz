@@ -6,13 +6,13 @@ const BUILT_IN_SUBJECTS = [
   { code: 'MA1', name: 'Management Information' },
   { code: 'FA2', name: 'Maintaining Financial Records' },
   { code: 'MA2', name: 'Managing Costs and Finance' },
-].map((subject) => ({ ...subject, chapters: [], hidden: false }));
+].map((subject) => ({ ...subject, label: subject.code, chapters: [], hidden: false }));
 
 /** Accounts, questions and leaderboards, stored in Firebase. */
 const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
   user: null, // { uid, name, email, teacher, status, expiresAt, batch, course, phone, country, elsewhere }; name is null until sign-up is finished
-  subjects: BUILT_IN_SUBJECTS, // [{ code, name, chapters: [{ id, name }], hidden }]
+  subjects: BUILT_IN_SUBJECTS, // [{ code, label, name, chapters: [{ id, name }], hidden }]; code never changes, and label is what people see
   course: null, // { name, subjects: [code] } for a student in a course, or null to use every subject
   cache: new Map(), // subject code → questions, to save repeat downloads
 
@@ -75,7 +75,7 @@ const backend = {
       if (error.code !== 'permission-denied') throw error;
       console.warn('Could not read subjects. Publish the latest firestore.rules.', error);
     }
-    const saved = new Map(docs.map((doc) => [doc.id, { code: doc.id, saved: true, ...doc.data() }]));
+    const saved = new Map(docs.map((doc) => [doc.id, { code: doc.id, label: doc.id, saved: true, ...doc.data() }]));
     const builtIn = BUILT_IN_SUBJECTS.map((subject) => saved.get(subject.code) ?? subject);
     const added = [...saved.values()].filter(({ code }) => !BUILT_IN_SUBJECTS.some((subject) => subject.code === code));
     // Subjects the teacher has arranged come first, in that order.
@@ -83,8 +83,12 @@ const backend = {
     this.subjects = [...builtIn, ...added].sort((a, b) => place(a) - place(b));
   },
 
-  async saveSubject({ code, name, chapters, hidden, order }) {
-    await inTime(this.db.doc(`subjects/${code}`).set({ name, chapters, hidden, ...(order === undefined ? {} : { order }) }));
+  async saveSubject({ code, label, name, chapters, hidden, order }) {
+    await inTime(this.db.doc(`subjects/${code}`).set({
+      name, chapters, hidden,
+      ...(order === undefined ? {} : { order }),
+      ...(label === code ? {} : { label }),
+    }));
     await this.loadSubjects();
   },
 
