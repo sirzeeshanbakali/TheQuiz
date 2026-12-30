@@ -28,6 +28,8 @@ If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works wi
 
 In the teacher panel, open **Subjects** to add a subject or edit a subject's chapters. You can paste a whole chapter list, one per line. To sort questions you've already added, open **Questions**, tick them and move them to a chapter.
 
+You can change a subject's short code at any time, and it keeps its questions, chapters and scores. Sample questions only appear in FA1, MA1, FA2 and MA2 while they have their original codes.
+
 To change the order, drag the ⠿ handle beside a subject or chapter, or tap it to move one place up. Students see the same order. A subject's order saves straight away, and a chapter's saves with **Save changes**.
 
 Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.

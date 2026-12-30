@@ -124,7 +124,7 @@ function showAuth(mode, notice = '') {
     el('p', { class: 'account' }, el('b', {}, 'TheQuiz')),
     el('h1', { tabindex: '-1' }, signup ? 'Create your account' : 'Log in'),
     el('p', { class: 'intro' }, signup
-      ? 'Sign up to take timed quizzes in FA1, MA1, FA2 and MA2 and join the leaderboard.'
+      ? 'Sign up to take timed quizzes and join the leaderboard.'
       : notice || 'Welcome back.'),
     form,
     el('div', { class: 'below' },
@@ -245,7 +245,7 @@ function showHome(problem = '') {
     el('ul', { class: 'subjects' }, ...subjects.map((subject) =>
       el('li', {},
         el('button', { class: 'subject', type: 'button', onclick: () => showSubject(subject) },
-          el('b', {}, subject.code),
+          el('b', {}, subject.label),
           el('span', {}, subject.name),
           el('span', { 'aria-hidden': 'true' }, '→'))))),
     ...(user && subjects.length ? [el('button', { class: 'secondary wide', type: 'button', onclick: () => showLeaderboard(subjects[0]) }, 'Leaderboard')] : []),
@@ -255,9 +255,10 @@ function showHome(problem = '') {
 
 /**
  * A full quiz uses teacher questions first; samples only fill the gap up to ten.
+ * A subject with a changed code is no longer the one the samples were written for.
  * Chapter quizzes and mocks take turns between the chapters, and never use samples.
  */
-async function pickQuestions(code, plan) {
+async function pickQuestions({ code, label }, plan) {
   if (plan.chapters) {
     const added = await backend.questions(code);
     const piles = shuffle(plan.chapters).map((id) => shuffle(added.filter(({ chapter }) => chapter === id)));
@@ -270,14 +271,14 @@ async function pickQuestions(code, plan) {
   const added = backend.enabled ? shuffle(await backend.questions(code)) : [];
   const picked = added.slice(0, QUESTIONS_PER_QUIZ);
   const gap = QUESTIONS_PER_QUIZ - picked.length;
-  return shuffle([...picked, ...shuffle(samples[code] ?? []).slice(0, gap)]);
+  return shuffle([...picked, ...shuffle(label === code ? samples[code] ?? [] : []).slice(0, gap)]);
 }
 
 async function startQuiz(subject, plan) {
-  const questions = await loadOrGoHome(subject, () => pickQuestions(subject.code, plan));
+  const questions = await loadOrGoHome(subject, () => pickQuestions(subject, plan));
   if (!questions) return;
   if (!questions.length) {
-    showHome(`${subject.code} has no questions yet.`);
+    showHome(`${subject.label} has no questions yet.`);
     return;
   }
   quiz = { subject, plan, questions, index: 0, results: [], seconds: 0 };
@@ -290,9 +291,9 @@ function openSubjects() {
 }
 
 /** Whether this person can still use a subject. If not, go to the home page and say why. */
-function stillOpen({ code }) {
+function stillOpen({ code, label }) {
   if (openSubjects().some((subject) => subject.code === code)) return true;
-  showHome(`You don’t have ${code} any more. Ask your teacher if that’s wrong.`);
+  showHome(`You don’t have ${label} any more. Ask your teacher if that’s wrong.`);
   return false;
 }
 
@@ -329,7 +330,7 @@ async function showSubject(subject) {
   }));
   show(
     el('div', { class: 'bar' },
-      el('h1', { tabindex: '-1' }, subject.code),
+      el('h1', { tabindex: '-1' }, subject.label),
       el('button', { class: 'link', type: 'button', onclick: showStart }, 'Subjects')),
     el('p', { class: 'intro' }, subject.name),
     el('div', { class: 'stack' },
@@ -393,7 +394,7 @@ function showMock(subject, chapters) {
   update();
   show(
     el('div', { class: 'bar' },
-      el('span', {}, el('b', {}, subject.code)),
+      el('span', {}, el('b', {}, subject.label)),
       el('button', { class: 'link', type: 'button', onclick: () => showSubject(subject) }, 'Back')),
     el('h1', { tabindex: '-1' }, 'Make your own mock'),
     el('p', { class: 'intro' }, 'Questions are shared evenly between the chapters you choose.'),
@@ -427,7 +428,7 @@ function showQuestion() {
 
   show(
     el('div', { class: 'bar' },
-      el('span', {}, el('b', {}, subject.code), ` · Question ${index + 1} of ${questions.length}`),
+      el('span', {}, el('b', {}, subject.label), ` · Question ${index + 1} of ${questions.length}`),
       el('button', { class: 'link', type: 'button', onclick: quit }, 'Quit')),
     clock,
     el('h2', { tabindex: '-1' }, question.question),
@@ -523,7 +524,7 @@ function showResults() {
   const saved = el('div', { role: 'status' });
 
   show(
-    el('h1', { tabindex: '-1' }, `${subject.code} results`),
+    el('h1', { tabindex: '-1' }, `${subject.label} results`),
     ...(plan.chapters ? [el('p', { class: 'intro' }, plan.title)] : []),
     el('div', { class: 'total', style: `--share: ${(score / questions.length) * 100}%` },
       el('strong', {}, `${score} / ${questions.length}`),
@@ -580,7 +581,7 @@ async function showLeaderboard(subject) {
       el('button', { class: 'link', type: 'button', onclick: showStart }, 'Subjects')),
     intro,
     el('div', { class: 'tabs wrap' }, ...openSubjects().map((item) =>
-      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showLeaderboard(item) }, item.code))),
+      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showLeaderboard(item) }, item.label))),
     body
   );
   try {
@@ -593,7 +594,7 @@ async function showLeaderboard(subject) {
     const { top, mine, batchName } = await backend.leaderboard(subject.code);
     if (batchName) intro.textContent = `Best full quizzes in your batch, ${batchName}. Ties go to the fastest time.`;
     if (!top.length) {
-      body.replaceChildren(el('p', {}, `No ${subject.code} results yet. Take the quiz to be first.`));
+      body.replaceChildren(el('p', {}, `No ${subject.label} results yet. Take the quiz to be first.`));
       return;
     }
     const listed = top.some((entry) => entry.uid === backend.user.uid);

@@ -37,7 +37,7 @@ function frame(active, ...content) {
 }
 
 function subjectSelect(onchange) {
-  const select = el('select', {}, ...backend.subjects.map(({ code, name }) => el('option', { value: code }, `${code} ${name}`)));
+  const select = el('select', {}, ...backend.subjects.map(({ code, label, name }) => el('option', { value: code }, `${label} ${name}`)));
   select.value = localStorage.getItem(LAST_SUBJECT) ?? backend.subjects[0].code;
   if (!select.value) select.value = backend.subjects[0].code;
   select.addEventListener('change', () => {
@@ -47,8 +47,12 @@ function subjectSelect(onchange) {
   return select;
 }
 
+function subjectOf(code) {
+  return backend.subjects.find((subject) => subject.code === code);
+}
+
 function chaptersOf(code) {
-  return backend.subjects.find((subject) => subject.code === code).chapters;
+  return subjectOf(code).chapters;
 }
 
 function chapterOptions(code) {
@@ -205,7 +209,7 @@ function showAdd(existing = null, message = '') {
       if (existing) {
         localStorage.setItem(LAST_SUBJECT, subject.value);
         showQuestions('Changes saved.');
-      } else showAdd(null, `Question added to ${subject.value}.`);
+      } else showAdd(null, `Question added to ${subjectOf(subject.value).label}.`);
     },
   }, existing ? 'Save changes' : 'Add question');
 
@@ -328,7 +332,7 @@ function showDrafts(found, { subject, chapter }) {
 
   function count() {
     heading.textContent = `Check ${drafts.length} ${drafts.length === 1 ? 'question' : 'questions'}`;
-    save.textContent = `Save ${drafts.length} to ${subject}`;
+    save.textContent = `Save ${drafts.length} to ${subjectOf(subject).label}`;
     save.disabled = !drafts.length;
     unsaved = drafts.length > 0;
   }
@@ -359,14 +363,14 @@ function showDrafts(found, { subject, chapter }) {
       return;
     }
     if (!save.isConnected) return;
-    showImport(`${total} ${total === 1 ? 'question' : 'questions'} added to ${subject}.`);
+    showImport(`${total} ${total === 1 ? 'question' : 'questions'} added to ${subjectOf(subject).label}.`);
   }
 
   list.append(...drafts.map((item) => item.node));
   const unfinished = drafts.filter((item) => item.problem).length;
   frame(1,
     heading,
-    el('p', {}, chapterName ? `Going into ${subject}, ${chapterName}.` : `Going into ${subject}, with no chapter.`),
+    el('p', {}, chapterName ? `Going into ${subjectOf(subject).label}, ${chapterName}.` : `Going into ${subjectOf(subject).label}, with no chapter.`),
     el('p', { class: 'intro' }, unfinished
       ? `${unfinished} ${unfinished === 1 ? 'needs' : 'need'} fixing, marked in red. Check the others against your PDF too.`
       : 'Check these against your PDF before you save.'),
@@ -386,10 +390,10 @@ async function showQuestions(message = '') {
   try {
     const questions = await backend.questions(subject.value);
     const samplesNote = questions.length < 10
-      ? `Full quizzes need 10 questions.${BUILT_IN_SUBJECTS.some(({ code }) => code === subject.value) ? ' Samples fill the gap until then.' : ''}`
+      ? `Full quizzes need 10 questions.${BUILT_IN_SUBJECTS.some(({ code }) => code === subject.value && code === subjectOf(code).label) ? ' Samples fill the gap until then.' : ''}`
       : 'Quizzes in this subject use only your questions.';
     body.replaceChildren(
-      el('h2', {}, `${questions.length} added to ${subject.value}`),
+      el('h2', {}, `${questions.length} added to ${subjectOf(subject.value).label}`),
       el('p', { class: 'hint' }, samplesNote),
       ...(questions.length ? questionList(questions, subject.value) : []));
   } catch (error) {
@@ -594,16 +598,16 @@ function showSubjects(message = '') {
     const item = el('li', { class: 'movable', 'data-code': subject.code });
     item.append(
       el('div', {},
-        el('h3', {}, `${subject.code} ${subject.name}`),
+        el('h3', {}, `${subject.label} ${subject.name}`),
         el('p', { class: 'muted' }, [
           `${subject.chapters.length} ${subject.chapters.length === 1 ? 'chapter' : 'chapters'}`,
           ...(subject.hidden ? ['Hidden from students'] : []),
         ].join(' · ')),
         el('button', {
-          class: 'link', type: 'button', 'aria-label': `Edit ${subject.code}`,
-          onclick: () => editSubject(backend.subjects.find(({ code }) => code === subject.code)),
-        }, 'Edit name and chapters')),
-      dragHandle(item, subject.code, saveOrder));
+          class: 'link', type: 'button', 'aria-label': `Edit ${subject.label}`,
+          onclick: () => editSubject(subjectOf(subject.code)),
+        }, 'Edit subject')),
+      dragHandle(item, subject.label, saveOrder));
     return item;
   }));
 
@@ -635,7 +639,8 @@ function showSubjects(message = '') {
 }
 
 function editSubject(existing = null) {
-  const code = el('input', { type: 'text', maxlength: 8, autocapitalize: 'characters', autocomplete: 'off' });
+  const label = el('input', { type: 'text', maxlength: 8, autocapitalize: 'characters', autocomplete: 'off' });
+  label.value = existing?.label ?? '';
   const name = longInput(existing?.name ?? '', 80);
   const hidden = el('input', { type: 'checkbox' });
   hidden.checked = existing?.hidden ?? false;
@@ -676,7 +681,8 @@ function editSubject(existing = null) {
     class: 'primary wide', type: 'button',
     onclick: async () => {
       const subject = {
-        code: existing?.code ?? code.value.trim().toUpperCase(),
+        code: existing?.code ?? freeCode(label.value.trim().toUpperCase()),
+        label: label.value.trim().toUpperCase(),
         name: oneLine(name.value),
         order: existing?.order,
         chapters: [
@@ -686,7 +692,7 @@ function editSubject(existing = null) {
         ],
         hidden: hidden.checked,
       };
-      problem.textContent = subjectProblem(subject, existing);
+      problem.textContent = subjectProblem(subject);
       if (problem.textContent) return;
       try {
         await busy(save, 'Saving…', () => backend.saveSubject(subject));
@@ -694,15 +700,15 @@ function editSubject(existing = null) {
         problem.textContent = errorMessage(error);
         return;
       }
-      if (save.isConnected) showSubjects(`${subject.code} saved.${existing ? '' : ' If you use courses, add it to one.'}`);
+      if (save.isConnected) showSubjects(`${subject.label} saved.${existing ? '' : ' If you use courses, add it to one.'}`);
     },
   }, existing ? 'Save changes' : 'Add subject');
 
   draw();
   frame(4,
-    el('h1', { tabindex: '-1' }, existing ? `Edit ${existing.code}` : 'Add a subject'),
+    el('h1', { tabindex: '-1' }, existing ? `Edit ${existing.label}` : 'Add a subject'),
     el('div', { class: 'panel' },
-      ...(existing ? [] : [field('Short code', code, '2 to 8 letters or numbers, such as FA3. You can’t change it later.')]),
+      field('Short code', label, `2 to 8 letters or numbers, such as F3.${existing ? ' Changing it keeps the questions, chapters and scores.' : ''}`),
       field('Name', name),
       ...(chapters.length ? [el('fieldset', {}, el('legend', {}, 'Chapters'), el('p', { class: 'hint' }, `${DRAG_HINT} Then save.`), rows)] : []),
       field(chapters.length ? 'Add more chapters' : 'Chapters', more, 'One chapter per line. You can paste a whole list.'),
@@ -712,9 +718,16 @@ function editSubject(existing = null) {
       el('button', { class: 'link', type: 'button', onclick: () => showSubjects() }, 'Cancel')));
 }
 
-function subjectProblem({ code, name, chapters, hidden }, existing) {
-  if (!/^[A-Z0-9]{2,8}$/.test(code)) return 'Use 2 to 8 letters or numbers for the code, with no spaces.';
-  if (!existing && backend.subjects.some((subject) => subject.code === code)) return `${code} is already there. Edit it instead.`;
+/** A new subject is stored under its code, unless an older subject has it from before its code was changed. */
+function freeCode(label) {
+  let code = label;
+  for (let n = 1; subjectOf(code); n += 1) code = `X${n}`;
+  return code;
+}
+
+function subjectProblem({ code, label, name, chapters, hidden }) {
+  if (!/^[A-Z0-9]{2,8}$/.test(label)) return 'Use 2 to 8 letters or numbers for the code, with no spaces.';
+  if (backend.subjects.some((subject) => subject.code !== code && subject.label === label)) return `Another subject already uses ${label}.`;
   if (!name) return 'Give the subject a name.';
   if (chapters.some((chapter) => !chapter.name)) return 'Fill in or remove the empty chapter.';
   if (new Set(chapters.map((chapter) => chapter.name.toLowerCase())).size < chapters.length) return 'Two chapters have the same name.';
@@ -759,7 +772,7 @@ async function showCourses(message = '') {
       }, 'Delete');
       return el('li', {},
         el('h3', {}, course.name),
-        el('p', {}, course.subjects.join(', ')),
+        el('p', {}, course.subjects.map((code) => subjectOf(code)?.label ?? code).join(', ')),
         el('p', { class: 'muted' }, `${count} ${count === 1 ? 'student' : 'students'}`),
         el('div', { class: 'row' },
           el('button', { class: 'link', type: 'button', 'aria-label': `Edit: ${course.name}`, onclick: () => editCourse(courses, course) }, 'Edit'),
@@ -809,7 +822,7 @@ function editCourse(courses, existing = null) {
   const boxes = backend.subjects.map((subject) => {
     const box = el('input', { type: 'checkbox' });
     box.checked = existing?.subjects.includes(subject.code) ?? false;
-    return { code: subject.code, box, node: el('label', { class: 'check' }, box, el('span', {}, `${subject.code} ${subject.name}`)) };
+    return { code: subject.code, box, node: el('label', { class: 'check' }, box, el('span', {}, `${subject.label} ${subject.name}`)) };
   });
   const problem = el('p', { class: 'bad problem', role: 'alert' });
   const save = el('button', {
@@ -1138,11 +1151,11 @@ async function showBatchBoard(batch, subject) {
       el('button', { class: 'link', type: 'button', onclick: () => showBatches() }, 'All batches')),
     el('p', { class: 'intro' }, 'The top 20 by best full quiz. Ties go to the fastest time.'),
     el('div', { class: 'tabs wrap' }, ...backend.subjects.map((item) =>
-      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showBatchBoard(batch, item) }, item.code))),
+      el('button', { type: 'button', 'aria-pressed': String(item === subject), onclick: () => showBatchBoard(batch, item) }, item.label))),
     body);
   try {
     const { top } = await backend.leaderboard(subject.code, batch.id);
-    body.replaceChildren(top.length ? leaderboardTable(top, backend.user.uid) : el('p', {}, `No ${subject.code} results in this batch yet.`));
+    body.replaceChildren(top.length ? leaderboardTable(top, backend.user.uid) : el('p', {}, `No ${subject.label} results in this batch yet.`));
   } catch (error) {
     body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
   }
