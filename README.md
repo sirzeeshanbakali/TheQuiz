@@ -30,6 +30,8 @@ In the teacher panel, open **Subjects** to add a subject or edit a subject's cha
 
 You can change a subject's short code at any time, and it keeps its questions, chapters and scores. Sample questions only appear in FA1, MA1, FA2 and MA2 while they have their original codes.
 
+**Remove** takes a subject away from students, with its questions. You can restore it at the bottom of the page. This also works for the four subjects the app starts with.
+
 To change the order, drag the ⠿ handle beside a subject or chapter, or tap it to move one place up. Students see the same order. A subject's order saves straight away, and a chapter's saves with **Save changes**.
 
 Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.
