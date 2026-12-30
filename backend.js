@@ -1,6 +1,6 @@
 'use strict';
 
-/** Subjects that are always there. Teachers can add more and give each one chapters. */
+/** Subjects to start with. Teachers can change or remove them, and add more. */
 const BUILT_IN_SUBJECTS = [
   { code: 'FA1', name: 'Recording Financial Transactions' },
   { code: 'MA1', name: 'Management Information' },
@@ -13,6 +13,7 @@ const backend = {
   enabled: Boolean(window.FIREBASE_CONFIG),
   user: null, // { uid, name, email, teacher, status, expiresAt, batch, course, phone, country, elsewhere }; name is null until sign-up is finished
   subjects: BUILT_IN_SUBJECTS, // [{ code, label, name, chapters: [{ id, name }], hidden }]; code never changes, and label is what people see
+  removed: [], // subjects a teacher has removed, which can be restored
   course: null, // { name, subjects: [code] } for a student in a course, or null to use every subject
   cache: new Map(), // subject code → questions, to save repeat downloads
 
@@ -80,14 +81,17 @@ const backend = {
     const added = [...saved.values()].filter(({ code }) => !BUILT_IN_SUBJECTS.some((subject) => subject.code === code));
     // Subjects the teacher has arranged come first, in that order.
     const place = ({ order }) => order ?? Number.MAX_SAFE_INTEGER;
-    this.subjects = [...builtIn, ...added].sort((a, b) => place(a) - place(b));
+    const all = [...builtIn, ...added].sort((a, b) => place(a) - place(b));
+    this.subjects = all.filter(({ removed }) => !removed);
+    this.removed = all.filter(({ removed }) => removed);
   },
 
-  async saveSubject({ code, label, name, chapters, hidden, order }) {
+  async saveSubject({ code, label, name, chapters, hidden, order, removed = false }) {
     await inTime(this.db.doc(`subjects/${code}`).set({
       name, chapters, hidden,
       ...(order === undefined ? {} : { order }),
       ...(label === code ? {} : { label }),
+      ...(removed ? { removed } : {}),
     }));
     await this.loadSubjects();
   },
@@ -157,6 +161,7 @@ const backend = {
     await this.auth.signOut();
     this.user = null;
     this.subjects = BUILT_IN_SUBJECTS;
+    this.removed = [];
     this.course = null;
     this.cache.clear();
   },

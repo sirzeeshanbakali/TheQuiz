@@ -187,7 +187,15 @@ function questionEditor(start = {}, onchange = () => {}) {
 }
 
 /** One question to add or change. */
+/** Questions need a subject to go in. */
+function needsSubject() {
+  if (backend.subjects.length) return false;
+  showSubjects('Add a subject first, then you can add questions to it.');
+  return true;
+}
+
 function showAdd(existing = null, message = '') {
+  if (needsSubject()) return;
   const place = placePicker(existing);
   const { subject } = place;
   const editor = questionEditor(existing ?? {});
@@ -225,6 +233,7 @@ function showAdd(existing = null, message = '') {
 }
 
 function showImport(message = '') {
+  if (needsSubject()) return;
   const place = placePicker();
   const file = el('input', { type: 'file', accept: 'application/pdf,.pdf' });
   const status = el('p', { role: 'status' });
@@ -380,6 +389,7 @@ function showDrafts(found, { subject, chapter }) {
 }
 
 async function showQuestions(message = '') {
+  if (needsSubject()) return;
   const subject = subjectSelect(() => showQuestions());
   const body = el('div', {}, el('p', { class: 'muted' }, 'Loading…'));
   frame(2,
@@ -603,13 +613,47 @@ function showSubjects(message = '') {
           `${subject.chapters.length} ${subject.chapters.length === 1 ? 'chapter' : 'chapters'}`,
           ...(subject.hidden ? ['Hidden from students'] : []),
         ].join(' · ')),
-        el('button', {
-          class: 'link', type: 'button', 'aria-label': `Edit ${subject.label}`,
-          onclick: () => editSubject(subjectOf(subject.code)),
-        }, 'Edit subject')),
+        el('div', { class: 'row' },
+          el('button', {
+            class: 'link', type: 'button', 'aria-label': `Edit ${subject.label}`,
+            onclick: () => editSubject(subjectOf(subject.code)),
+          }, 'Edit subject'),
+          el('button', {
+            class: 'link danger', type: 'button', 'aria-label': `Remove ${subject.label}`,
+            onclick: (event) => {
+              if (!confirm(`Remove ${subject.label} ${subject.name}? Students won’t see it or its questions. You can restore it later.`)) return;
+              setRemoved(event.target, subject.code, true);
+            },
+          }, 'Remove'))),
       dragHandle(item, subject.label, saveOrder));
     return item;
   }));
+
+  const removed = backend.removed.map((subject) => el('li', {},
+    el('h3', {}, `${subject.label} ${subject.name}`),
+    el('button', {
+      class: 'link', type: 'button', 'aria-label': `Restore ${subject.label}`,
+      onclick: (event) => {
+        if (backend.subjects.some(({ label }) => label === subject.label)) {
+          problem.textContent = `Another subject already uses ${subject.label}. Change its code first, then restore this one.`;
+          problem.scrollIntoView({ block: 'center' });
+        } else setRemoved(event.target, subject.code, false);
+      },
+    }, 'Restore')));
+
+  async function setRemoved(button, code, gone) {
+    problem.textContent = '';
+    await saving; // the order may still be saving
+    const subject = [...backend.subjects, ...backend.removed].find((other) => other.code === code);
+    try {
+      await busy(button, gone ? 'Removing…' : 'Restoring…', () => backend.saveSubject({ ...subject, removed: gone }));
+    } catch (error) {
+      problem.textContent = errorMessage(error);
+      problem.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (button.isConnected) showSubjects(`${subject.label} ${gone ? 'removed' : 'restored'}.`);
+  }
 
   /** Save after each move, one at a time so the last move wins. */
   function saveOrder() {
@@ -635,7 +679,12 @@ function showSubjects(message = '') {
     ...(backend.subjects.length > 1 ? [el('p', { class: 'hint' }, `${DRAG_HINT} Students see subjects in this order.`)] : []),
     problem,
     list,
-    el('button', { class: 'primary wide', type: 'button', onclick: () => editSubject() }, 'Add subject'));
+    el('button', { class: 'primary wide', type: 'button', onclick: () => editSubject() }, 'Add subject'),
+    ...(removed.length ? [
+      el('h2', { class: 'later' }, 'Removed subjects'),
+      el('p', { class: 'hint' }, 'Restoring one brings back its chapters, questions and scores.'),
+      el('ul', { class: 'items' }, ...removed),
+    ] : []));
 }
 
 function editSubject(existing = null) {
@@ -718,21 +767,21 @@ function editSubject(existing = null) {
       el('button', { class: 'link', type: 'button', onclick: () => showSubjects() }, 'Cancel')));
 }
 
-/** A new subject is stored under its code, unless an older subject has it from before its code was changed. */
+/** A new subject is stored under its code, unless a removed subject or one with a changed code already is. */
 function freeCode(label) {
   let code = label;
-  for (let n = 1; subjectOf(code); n += 1) code = `X${n}`;
+  const taken = [...backend.subjects, ...backend.removed].map((subject) => subject.code);
+  for (let n = 1; taken.includes(code); n += 1) code = `X${n}`;
   return code;
 }
 
-function subjectProblem({ code, label, name, chapters, hidden }) {
+function subjectProblem({ code, label, name, chapters }) {
   if (!/^[A-Z0-9]{2,8}$/.test(label)) return 'Use 2 to 8 letters or numbers for the code, with no spaces.';
   if (backend.subjects.some((subject) => subject.code !== code && subject.label === label)) return `Another subject already uses ${label}.`;
   if (!name) return 'Give the subject a name.';
   if (chapters.some((chapter) => !chapter.name)) return 'Fill in or remove the empty chapter.';
   if (new Set(chapters.map((chapter) => chapter.name.toLowerCase())).size < chapters.length) return 'Two chapters have the same name.';
   if (chapters.length > 100) return 'A subject can have up to 100 chapters.';
-  if (hidden && !backend.subjects.some((subject) => subject.code !== code && !subject.hidden)) return 'Keep at least one subject visible.';
   return '';
 }
 
@@ -772,7 +821,7 @@ async function showCourses(message = '') {
       }, 'Delete');
       return el('li', {},
         el('h3', {}, course.name),
-        el('p', {}, course.subjects.map((code) => subjectOf(code)?.label ?? code).join(', ')),
+        el('p', {}, course.subjects.map((code) => subjectOf(code)?.label).filter(Boolean).join(', ') || 'No subjects'),
         el('p', { class: 'muted' }, `${count} ${count === 1 ? 'student' : 'students'}`),
         el('div', { class: 'row' },
           el('button', { class: 'link', type: 'button', 'aria-label': `Edit: ${course.name}`, onclick: () => editCourse(courses, course) }, 'Edit'),
@@ -1091,7 +1140,7 @@ async function showBatches(message = '') {
     function row(batch) {
       const alert = el('p', { class: 'bad', role: 'alert' });
       const board = el('button', {
-        class: 'link', type: 'button', 'aria-label': `Leaderboard: ${batch.name}`, onclick: () => showBatchBoard(batch, backend.subjects[0]),
+        class: 'link', type: 'button', disabled: !backend.subjects.length, 'aria-label': `Leaderboard: ${batch.name}`, onclick: () => showBatchBoard(batch, backend.subjects[0]),
       }, 'Leaderboard');
       const count = size(batch.id);
       const actions = el('div', { class: 'row' }, board);

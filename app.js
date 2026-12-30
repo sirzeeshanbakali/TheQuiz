@@ -241,7 +241,7 @@ function showHome(problem = '') {
     ...(course?.name ? [el('p', { class: 'intro' }, `Your course: ${course.name}.`)] : []),
     ...(user?.expiresAt && !user.teacher ? [el('p', { class: 'intro' }, `Your access lasts until ${formatDate(user.expiresAt)}.`)] : []),
     el('p', { class: 'bad', role: 'alert' }, problem),
-    ...(subjects.length ? [] : [el('p', {}, 'Your course has no subjects yet. Ask your teacher.')]),
+    ...(subjects.length ? [] : [el('p', {}, course ? 'Your course has no subjects yet. Ask your teacher.' : 'There are no subjects yet.')]),
     el('ul', { class: 'subjects' }, ...subjects.map((subject) =>
       el('li', {},
         el('button', { class: 'subject', type: 'button', onclick: () => showSubject(subject) },
