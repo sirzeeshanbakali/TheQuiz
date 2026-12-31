@@ -79,6 +79,8 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=15` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+
 ## Run it locally
 
 Browsers won't load `questions.json` if you open `index.html` as a file, so start a small web server:
