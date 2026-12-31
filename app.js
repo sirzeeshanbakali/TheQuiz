@@ -609,7 +609,7 @@ async function showLeaderboard(subject) {
 
 async function init() {
   try {
-    const response = await fetch('questions.json');
+    const response = await fetch('questions.json', { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     for (const { code, questions } of (await response.json()).subjects) {
       samples[code] = questions.map((question) => ({ ...question, answers: [question.answer].flat() }));
