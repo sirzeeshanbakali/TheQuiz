@@ -12,6 +12,7 @@ const TABS = [
   { label: 'Students', open: () => showStudents() },
   { label: 'Subjects', open: () => showSubjects() },
   { label: 'Batches', open: () => showBatches() },
+  { label: 'Statistics', open: () => showStatistics() },
 ];
 const LAST_SUBJECT = 'teacherSubject';
 const LAST_CHAPTER = 'teacherChapter';
@@ -89,6 +90,47 @@ function questionProblem({ type, question, options, answers, explanation }) {
   if (type === 'multi' && answers.length !== 2) return 'Tick the two correct answers.';
   if (type !== 'multi' && answers.length !== 1) return 'Mark the correct answer.';
   return '';
+}
+
+const TRUE_FALSE = ['false', 'true'].join('\n');
+
+/** Text without the differences that don't matter: capitals, spaces, quote styles and closing punctuation. */
+function plain(text) {
+  return text.normalize('NFC').toLowerCase()
+    .replace(/[‘’′]/g, "'").replace(/[“”″]/g, '"').replace(/[‐‑‒–—−]/g, '-')
+    .replace(/\s+/g, '')
+    .replace(/[.:;?!…]+$/, '');
+}
+
+/** What makes a question the same as another: its wording, and its options in any order. */
+function fingerprint({ question, options }) {
+  const choices = options.map(plain).sort().join('\n');
+  const wording = plain(question);
+  return {
+    wording,
+    whole: `${choices === TRUE_FALSE ? plain(wording.replace(/^trueorfalse[:.?-]*|\(?trueorfalse[?.)]*$/g, '')) : wording}\n${choices}`,
+  };
+}
+
+/** Saved questions, ready to check others against. */
+function repeatFinder(saved) {
+  const wholes = new Map();
+  const wordings = new Map();
+  for (const item of saved) {
+    const { whole, wording } = fingerprint(item);
+    wholes.set(whole, [...(wholes.get(whole) ?? []), item]);
+    wordings.set(wording, [...(wordings.get(wording) ?? []), item]);
+  }
+  const other = (items = [], id) => items.find((item) => item.id !== id);
+  return {
+    same: (values, id) => other(wholes.get(fingerprint(values).whole), id),
+    similar: (values, id) => other(wordings.get(fingerprint(values).wording), id),
+  };
+}
+
+function placeName({ subject, chapter }) {
+  const name = chaptersOf(subject).find(({ id }) => id === chapter)?.name;
+  return name ? `${subjectOf(subject).label}, ${name}` : subjectOf(subject).label;
 }
 
 let editorCount = 0;
@@ -186,7 +228,6 @@ function questionEditor(start = {}, onchange = () => {}) {
   };
 }
 
-/** One question to add or change. */
 /** Questions need a subject to go in. */
 function needsSubject() {
   if (backend.subjects.length) return false;
@@ -194,6 +235,7 @@ function needsSubject() {
   return true;
 }
 
+/** One question to add or change. */
 function showAdd(existing = null, message = '') {
   if (needsSubject()) return;
   const place = placePicker(existing);
@@ -207,8 +249,23 @@ function showAdd(existing = null, message = '') {
       const values = editor.read();
       problem.textContent = questionProblem(values);
       if (problem.textContent) return;
+      const target = place.read();
+      // An older repeat can still have its answer or chapter corrected.
+      const unchanged = existing?.subject === target.subject && fingerprint(existing).whole === fingerprint(values).whole;
+      let similar;
       try {
-        await busy(save, 'Saving…', () => backend.saveQuestions([{ id, ...place.read(), ...values }]));
+        const repeat = await busy(save, 'Saving…', async () => {
+          const finder = repeatFinder(await backend.questions(target.subject));
+          const same = !unchanged && finder.same(values, id);
+          if (same) return same;
+          similar = finder.similar(values, id);
+          await backend.saveQuestions([{ id, ...target, ...values }]);
+          return null;
+        });
+        if (repeat) {
+          problem.textContent = `Not saved. This question is already in ${placeName(repeat)}.`;
+          return;
+        }
       } catch (error) {
         problem.textContent = errorMessage(error);
         return;
@@ -217,7 +274,9 @@ function showAdd(existing = null, message = '') {
       if (existing) {
         localStorage.setItem(LAST_SUBJECT, subject.value);
         showQuestions('Changes saved.');
-      } else showAdd(null, `Question added to ${subjectOf(subject.value).label}.`);
+      } else {
+        showAdd(null, `Question added to ${subjectOf(target.subject).label}.${similar ? ' Another question there has the same wording but different options.' : ''}`);
+      }
     },
   }, existing ? 'Save changes' : 'Add question');
 
@@ -247,7 +306,19 @@ function showImport(message = '') {
       const drafts = parseQuestions(text);
       if (!file.isConnected) return; // they moved to another tab meanwhile
       if (drafts.length) {
-        showDrafts(drafts, place.read());
+        const target = place.read();
+        status.textContent = 'Checking for repeated questions…';
+        let saved;
+        try {
+          saved = await backend.questions(target.subject);
+        } catch (error) {
+          status.textContent = errorMessage(error);
+          status.className = 'bad';
+          file.disabled = false;
+          file.value = '';
+          return;
+        }
+        if (file.isConnected) showDrafts(drafts, target, saved);
         return;
       }
       status.textContent = text.trim()
@@ -293,17 +364,28 @@ function showImport(message = '') {
 }
 
 /** Imported questions to check. Nothing is stored until the teacher saves. */
-function showDrafts(found, { subject, chapter }) {
+function showDrafts(found, { subject, chapter }, saved) {
+  let finder = repeatFinder(saved);
   const chapterName = chaptersOf(subject).find(({ id }) => id === chapter)?.name;
   const problem = el('p', { class: 'bad problem', role: 'alert' });
   const heading = el('h1', { tabindex: '-1' });
   const list = el('ol', { class: 'items' });
   const save = el('button', { class: 'primary wide', type: 'button', onclick: saveAll });
+  const removeRepeats = el('button', {
+    class: 'secondary wide', type: 'button',
+    onclick: () => {
+      drafts.filter((item) => item.repeat).forEach((item) => item.node.remove());
+      drafts = drafts.filter((item) => !item.repeat);
+      problem.textContent = '';
+      check();
+      count();
+    },
+  });
   let drafts = found.map((draft) => {
     const item = { id: backend.newQuestionId() };
     const title = el('h3');
     const status = el('p', { class: 'status' });
-    const editor = questionEditor(draft, update);
+    const editor = questionEditor(draft, () => { update(); check(); });
     const body = el('div', { hidden: true }, editor.node);
     const edit = el('button', { class: 'link', type: 'button', 'aria-expanded': 'false', onclick: () => open(body.hidden) }, 'Edit');
     const answer = el('p', { class: 'muted' });
@@ -315,13 +397,11 @@ function showDrafts(found, { subject, chapter }) {
     }
     function update() {
       const values = editor.read();
-      item.problem = questionProblem(values);
+      item.values = values;
       title.textContent = values.question || 'Empty question';
       answer.textContent = values.answers.length ? `Answer: ${values.answers.map((i) => values.options[i]).join('; ')}` : '';
-      status.textContent = item.problem || 'Ready';
-      status.classList.toggle('bad', Boolean(item.problem));
-      status.classList.toggle('good', !item.problem);
     }
+    item.status = status;
     item.read = editor.read;
     item.open = open;
     item.node = el('li', {}, title, answer, status,
@@ -331,6 +411,7 @@ function showDrafts(found, { subject, chapter }) {
           onclick: () => {
             drafts = drafts.filter((other) => other !== item);
             item.node.remove();
+            check();
             count();
           },
         }, 'Remove')),
@@ -338,6 +419,30 @@ function showDrafts(found, { subject, chapter }) {
     update();
     return item;
   });
+
+  /** Mark each question as ready, unfinished or a repeat of a saved question or an earlier one here. */
+  function check() {
+    const seen = new Set();
+    let repeats = 0;
+    for (const item of drafts) {
+      const { status, values } = item;
+      const { whole } = fingerprint(values);
+      const same = values.question && finder.same(values, item.id);
+      const again = values.question && seen.has(whole);
+      seen.add(whole);
+      item.repeat = Boolean(same || again);
+      if (item.repeat) repeats++;
+      item.problem = same ? `Repeated: already in ${placeName(same)}.`
+        : again ? 'Repeated: the same question is higher up this list.'
+          : questionProblem(values);
+      status.textContent = item.problem || (finder.similar(values, item.id)
+        ? 'Ready. A saved question has the same wording but different options.' : 'Ready');
+      status.classList.toggle('bad', Boolean(item.problem));
+      status.classList.toggle('good', !item.problem);
+    }
+    removeRepeats.hidden = !repeats;
+    removeRepeats.textContent = `Remove ${repeats} repeated`;
+  }
 
   function count() {
     heading.textContent = `Check ${drafts.length} ${drafts.length === 1 ? 'question' : 'questions'}`;
@@ -348,6 +453,15 @@ function showDrafts(found, { subject, chapter }) {
 
   async function saveAll() {
     problem.textContent = '';
+    try {
+      // Someone may have added the same questions since the PDF was read.
+      finder = repeatFinder(await busy(save, 'Checking…', () => backend.questions(subject)));
+    } catch (error) {
+      problem.textContent = errorMessage(error);
+      return;
+    }
+    if (!save.isConnected) return;
+    check();
     const broken = drafts.filter((item) => item.problem);
     if (broken.length) {
       problem.textContent = `Fix or remove ${broken.length === 1 ? 'the question' : `the ${broken.length} questions`} marked in red first.`;
@@ -376,13 +490,17 @@ function showDrafts(found, { subject, chapter }) {
   }
 
   list.append(...drafts.map((item) => item.node));
-  const unfinished = drafts.filter((item) => item.problem).length;
+  check();
+  const repeated = drafts.filter((item) => item.repeat).length;
+  const unfinished = drafts.filter((item) => item.problem).length - repeated;
   frame(1,
     heading,
     el('p', {}, chapterName ? `Going into ${subjectOf(subject).label}, ${chapterName}.` : `Going into ${subjectOf(subject).label}, with no chapter.`),
-    el('p', { class: 'intro' }, unfinished
+    el('p', {}, unfinished
       ? `${unfinished} ${unfinished === 1 ? 'needs' : 'need'} fixing, marked in red. Check the others against your PDF too.`
       : 'Check these against your PDF before you save.'),
+    ...(repeated ? [el('p', { class: 'bad' }, `${repeated} ${repeated === 1 ? 'is' : 'are'} repeated and can’t be saved.`)] : []),
+    removeRepeats,
     list,
     el('div', { class: 'sticky' }, problem, save));
   count();
@@ -473,18 +591,7 @@ function questionList(questions, subject) {
   function questionRow(item) {
     const box = el('input', { type: 'checkbox' });
     const problem = el('p', { class: 'bad', role: 'alert' });
-    const remove = el('button', {
-      class: 'link danger', type: 'button',
-      onclick: async () => {
-        if (!confirm(`Delete this question?\n\n${item.question}`)) return;
-        try {
-          await busy(remove, 'Deleting…', () => backend.deleteQuestion(item.id));
-          if (remove.isConnected) showQuestions('Question deleted.');
-        } catch (error) {
-          problem.textContent = errorMessage(error);
-        }
-      },
-    }, 'Delete');
+    const remove = deleteButton(item, problem, () => showQuestions('Question deleted.'));
     const details = [TYPES.find(({ id }) => id === item.type).label, names.get(item.chapter)].filter(Boolean).join(' · ');
     const heading = el('h3', {}, item.question);
     const node = el('li', {},
@@ -495,6 +602,102 @@ function questionList(questions, subject) {
       problem);
     return { item, box, node };
   }
+}
+
+function deleteButton(item, problem, done) {
+  const button = el('button', {
+    class: 'link danger', type: 'button',
+    onclick: async () => {
+      if (!confirm(`Delete this question?\n\n${item.question}`)) return;
+      try {
+        await busy(button, 'Deleting…', () => backend.deleteQuestion(item.id));
+        if (button.isConnected) done();
+      } catch (error) {
+        problem.textContent = errorMessage(error);
+      }
+    },
+  }, 'Delete');
+  return button;
+}
+
+/** How many questions of each type there are, and any that are repeated. */
+async function showStatistics(message = '') {
+  if (needsSubject()) return;
+  const body = el('div', {}, el('p', { class: 'muted' }, 'Counting…'));
+  frame(6,
+    el('h1', { tabindex: '-1' }, 'Statistics'),
+    el('p', { class: 'good', role: 'status' }, message),
+    body);
+  let bySubject;
+  try {
+    bySubject = await backend.questionsIn(backend.subjects.map(({ code }) => code));
+  } catch (error) {
+    body.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+    return;
+  }
+  if (!body.isConnected) return;
+
+  const chapters = el('div');
+  const subject = subjectSelect(drawChapters);
+  function drawChapters() {
+    const questions = bySubject.get(subject.value);
+    const known = new Set(chaptersOf(subject.value).map(({ id }) => id));
+    const loose = questions.filter(({ chapter }) => !known.has(chapter));
+    chapters.replaceChildren(countTable('Chapter', [
+      ...chaptersOf(subject.value).map(({ id, name }) => [name, questions.filter(({ chapter }) => chapter === id)]),
+      ...(loose.length || !known.size ? [['No chapter', loose]] : []),
+    ]));
+  }
+  drawChapters();
+
+  const groups = [...bySubject.values()].flatMap(repeatedGroups);
+  body.replaceChildren(
+    el('h2', {}, 'By subject'),
+    countTable('Subject', backend.subjects.map(({ code, label }) => [label, bySubject.get(code)])),
+    el('p', { class: 'hint' }, 'Sample questions and removed subjects aren’t counted.'),
+    el('h2', { class: 'later' }, 'By chapter'),
+    field('Subject', subject),
+    chapters,
+    el('h2', { class: 'later' }, 'Repeated questions'),
+    ...(groups.length ? [
+      el('p', {}, `${groups.length} ${groups.length === 1 ? 'question is' : 'questions are'} saved more than once. Keep one copy of each and delete the rest.`),
+      el('ul', { class: 'items' }, ...groups.map(repeatedRow)),
+    ] : [el('p', {}, 'None. Every question is saved only once in its subject.')]));
+
+  function repeatedRow(copies) {
+    const problem = el('p', { class: 'bad', role: 'alert' });
+    return el('li', {},
+      el('h3', {}, copies[0].question),
+      ...copies.map((item) => el('div', { class: 'copy' },
+        el('p', { class: 'muted' }, `${placeName(item)} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
+        el('div', { class: 'row' },
+          el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'),
+          deleteButton(item, problem, () => showStatistics('Question deleted.'))))),
+      problem);
+  }
+}
+
+/** Groups of saved questions that are the same as each other. */
+function repeatedGroups(questions) {
+  const groups = new Map();
+  for (const item of questions) {
+    const { whole } = fingerprint(item);
+    groups.set(whole, [...(groups.get(whole) ?? []), item]);
+  }
+  return [...groups.values()].filter((items) => items.length > 1);
+}
+
+/** A table counting each type of question. rows is [[name, questions]]. */
+function countTable(heading, rows) {
+  const line = (name, questions) => el('tr', {},
+    el('th', { scope: 'row' }, name),
+    ...TYPES.map(({ id }) => el('td', {}, String(questions.filter(({ type }) => type === id).length))),
+    el('td', {}, String(questions.length)));
+  const long = rows.some(([name]) => name.length > 8); // on a phone, long names go above their numbers
+  return el('table', { class: long ? 'counts long' : 'counts' },
+    el('thead', {}, el('tr', {}, ...[heading, ...TYPES.map(({ label }) => label), 'Total'].map((text) => el('th', { scope: 'col' }, text)))),
+    el('tbody', {}, ...rows.map(([name, questions]) => line(name, questions))),
+    el('tfoot', {}, line('Total', rows.flatMap(([, questions]) => questions))));
 }
 
 const DRAG_HINT = 'Drag ⠿ up or down to change the order, or tap it to move one place up.';

@@ -16,6 +16,7 @@ const backend = {
   removed: [], // subjects a teacher has removed, which can be restored
   course: null, // { name, subjects: [code] } for a student in a course, or null to use every subject
   cache: new Map(), // subject code → questions, to save repeat downloads
+  newest: null, // when the newest change in the cache was made; for teachers
 
   async start() {
     if (!this.enabled) return;
@@ -168,12 +169,47 @@ const backend = {
 
   /** Questions added by teachers for one subject, newest first. */
   async questions(subject) {
+    if (this.user.teacher) await this.syncQuestions();
+    return this.loadQuestions(subject);
+  },
+
+  /** The same for many subjects, as a map from subject code to questions. For teachers. */
+  async questionsIn(subjects) {
+    await this.syncQuestions();
+    return new Map(await Promise.all(subjects.map(async (subject) => [subject, await this.loadQuestions(subject)])));
+  },
+
+  /**
+   * Bring downloaded questions up to date by fetching only what has changed since.
+   * Questions deleted on another device stay until the page is reloaded.
+   */
+  async syncQuestions() {
+    const all = this.db.collection('questions');
+    if (!this.cache.size) {
+      const latest = await inTime(all.orderBy('updatedAt', 'desc').limit(1).get({ source: 'server' }));
+      this.newest = latest.docs[0]?.data().updatedAt ?? null;
+      return;
+    }
+    const found = await inTime((this.newest ? all.where('updatedAt', '>', this.newest) : all).get({ source: 'server' }));
+    if (found.empty) return;
+    const changed = found.docs.map((doc) => ({ id: doc.id, ...doc.data() })).sort(newestFirst);
+    const ids = new Set(changed.map(({ id }) => id));
+    for (const [subject, questions] of this.cache) {
+      this.cache.set(subject, [
+        ...changed.filter((item) => item.subject === subject),
+        ...questions.filter(({ id }) => !ids.has(id)),
+      ]);
+    }
+    this.newest = changed[0].updatedAt;
+  },
+
+  async loadQuestions(subject) {
     if (!this.cache.has(subject)) {
       // Asking the server directly means being offline is an error, not an empty list.
       const found = await inTime(this.db.collection('questions').where('subject', '==', subject).get({ source: 'server' }));
       this.cache.set(subject, found.docs
         .map((doc) => ({ id: doc.id, ...doc.data() }))
-        .sort((a, b) => b.updatedAt.toMillis() - a.updatedAt.toMillis()));
+        .sort(newestFirst));
     }
     return this.cache.get(subject);
   },
@@ -258,31 +294,25 @@ const backend = {
     for (const { id, subject, chapter = '', type, question, options, answers, explanation } of questions) {
       batch.set(this.db.doc(`questions/${id}`), { subject, chapter, type, question, options, answers, explanation, updatedAt: now() });
     }
-    try {
-      await inTime(batch.commit());
-    } finally {
-      this.cache.clear();
-    }
+    await inTime(batch.commit());
   },
 
   async moveQuestions(ids, chapter) {
-    try {
-      for (let i = 0; i < ids.length; i += 100) {
-        const batch = this.db.batch();
-        for (const id of ids.slice(i, i + 100)) batch.update(this.db.doc(`questions/${id}`), { chapter, updatedAt: now() });
-        await inTime(batch.commit());
-      }
-    } finally {
-      this.cache.clear();
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = this.db.batch();
+      for (const id of ids.slice(i, i + 100)) batch.update(this.db.doc(`questions/${id}`), { chapter, updatedAt: now() });
+      await inTime(batch.commit());
     }
   },
 
   async deleteQuestion(id) {
     try {
       await inTime(this.db.doc(`questions/${id}`).delete());
-    } finally {
-      this.cache.clear();
+    } catch (error) {
+      this.cache.clear(); // it may still have been deleted
+      throw error;
     }
+    for (const [subject, questions] of this.cache) this.cache.set(subject, questions.filter((item) => item.id !== id));
   },
 
   /** Save a result if it beats this person's best. Returns whether it did. */
@@ -307,6 +337,10 @@ const backend = {
     return { top: top.docs.map((doc) => ({ uid: doc.id, ...doc.data() })), mine: mine.data() ?? null, batchName: details?.data()?.name ?? '' };
   },
 };
+
+function newestFirst(a, b) {
+  return b.updatedAt.toMillis() - a.updatedAt.toMillis();
+}
 
 function now() {
   return firebase.firestore.FieldValue.serverTimestamp();
