@@ -11,6 +11,7 @@ With a free Firebase project connected, it also has:
 - chapters to practise one at a time, and mocks that students build from the chapters they choose
 - a leaderboard for each subject in each batch, showing each person's best full quiz
 - a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
+- statistics showing how many questions of each type every subject and chapter has
 
 If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works without accounts and those features stay hidden.
 
@@ -35,6 +36,12 @@ You can change a subject's short code at any time, and it keeps its questions, c
 To change the order, drag the ⠿ handle beside a subject or chapter, or tap it to move one place up. Students see the same order. A subject's order saves straight away, and a chapter's saves with **Save changes**.
 
 Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.
+
+### Count questions and avoid repeats
+
+**Statistics** counts the one-answer, two-answer and true/false questions in each subject and chapter. It also lists any questions saved more than once.
+
+The panel won't save a question that is already in the same subject, in any chapter. Two questions are the same if their wording and options match, ignoring capitals, spaces, closing punctuation and the order of the options. The same wording with different options is allowed, because exams often reuse phrases such as "Which of these is correct?".
 
 ### Use courses
 
