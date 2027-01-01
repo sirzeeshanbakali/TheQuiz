@@ -78,3 +78,63 @@ async function busy(button, label, action) {
     button.textContent = original;
   }
 }
+
+function sameAnswers(a, b) {
+  return a.length === b.length && a.every((value) => b.includes(value));
+}
+
+function mark(button, className, label) {
+  button.classList.add(className);
+  button.append(el('span', { class: 'tag' }, label));
+}
+
+/**
+ * A question as students see it, in the quiz and in the teacher's preview.
+ * onanswer gets the chosen option positions. reveal shows the result, where a
+ * choice of null means time ran out, and returns whether it was right.
+ */
+function questionView(question, onanswer, needed = question.answers.length) {
+  const several = needed > 1;
+  const selected = new Set();
+  const feedback = el('div', { class: 'feedback', role: 'status' });
+  const buttons = question.options.map((option, i) =>
+    el('button', { class: 'option', type: 'button', 'aria-pressed': several && 'false', onclick: () => (several ? toggle(i) : onanswer([i])) },
+      el('span', { class: 'letter' }, 'ABCDEF'[i]),
+      el('span', {}, option)));
+  const check = el('button', { class: 'primary wide', type: 'button', disabled: true, onclick: () => onanswer([...selected]) }, 'Check answer');
+
+  function toggle(i) {
+    if (selected.has(i)) selected.delete(i);
+    else if (selected.size < needed) selected.add(i);
+    buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(selected.has(j))));
+    check.disabled = selected.size !== needed;
+  }
+
+  function reveal(choice) {
+    check.remove();
+    const right = choice !== null && sameAnswers(choice, question.answers);
+    buttons.forEach((button, i) => {
+      button.disabled = true;
+      button.removeAttribute('aria-pressed');
+      const chosen = choice?.includes(i);
+      if (question.answers.includes(i)) mark(button, 'correct', several && chosen ? 'Correct, yours' : 'Correct');
+      else if (chosen) mark(button, 'wrong', 'Your answer');
+    });
+    const verdict = right ? 'Correct' : choice === null ? 'Time’s up' : 'Not quite';
+    feedback.append(
+      el('h3', { class: right ? 'good' : 'bad' }, verdict),
+      el('p', {}, question.explanation || 'There’s no explanation for this question yet.'));
+    return right;
+  }
+
+  return {
+    nodes: [
+      el('h2', { tabindex: '-1' }, question.question),
+      ...(several ? [el('p', { class: 'choose' }, 'Choose two answers.')] : []),
+      el('div', { class: 'options' }, ...buttons),
+      ...(several ? [check] : []),
+      feedback,
+    ],
+    reveal,
+  };
+}

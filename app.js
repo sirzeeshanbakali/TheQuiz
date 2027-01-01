@@ -404,10 +404,6 @@ function showMock(subject, chapters) {
     start);
 }
 
-function sameAnswers(a, b) {
-  return a.length === b.length && a.every((value) => b.includes(value));
-}
-
 function showQuestion() {
   stopTimer();
   const { subject, questions, index } = quiz;
@@ -416,26 +412,14 @@ function showQuestion() {
   const fill = el('div', { class: 'fill' });
   const seconds = el('span', { class: 'seconds', role: 'timer', 'aria-label': 'Time left' });
   const clock = el('div', { class: 'clock' }, el('div', { class: 'track', 'aria-hidden': 'true' }, fill), seconds);
-  const feedback = el('div', { class: 'feedback', role: 'status' });
-  const needed = question.answers.length;
-  const several = needed > 1;
-  const selected = new Set();
-  const buttons = question.options.map((option, i) =>
-    el('button', { class: 'option', type: 'button', 'aria-pressed': several && 'false', onclick: () => (several ? toggle(i) : answer([i])) },
-      el('span', { class: 'letter' }, 'ABCDEF'[i]),
-      el('span', {}, option)));
-  const check = el('button', { class: 'primary wide', type: 'button', disabled: true, onclick: () => answer([...selected]) }, 'Check answer');
+  const view = questionView(question, answer);
 
   show(
     el('div', { class: 'bar' },
       el('span', {}, el('b', {}, subject.label), ` · Question ${index + 1} of ${questions.length}`),
       el('button', { class: 'link', type: 'button', onclick: quit }, 'Quit')),
     clock,
-    el('h2', { tabindex: '-1' }, question.question),
-    ...(several ? [el('p', { class: 'choose' }, 'Choose two answers.')] : []),
-    el('div', { class: 'options' }, ...buttons),
-    ...(several ? [check] : []),
-    feedback
+    ...view.nodes
   );
 
   // Measure against a deadline so a throttled background tab can't gain time.
@@ -450,13 +434,6 @@ function showQuestion() {
     if (left === 0) answer(null);
   }
 
-  function toggle(i) {
-    if (selected.has(i)) selected.delete(i);
-    else if (selected.size < needed) selected.add(i);
-    buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(selected.has(j))));
-    check.disabled = selected.size !== needed;
-  }
-
   /** choice is a list of option positions, or null when time ran out. */
   function answer(choice) {
     if (answered) return;
@@ -464,24 +441,10 @@ function showQuestion() {
     if (Date.now() >= deadline) choice = null;
     answered = true;
     stopTimer();
-    check.remove();
 
-    const right = choice !== null && sameAnswers(choice, question.answers);
+    const right = view.reveal(choice);
     quiz.results.push({ question, choice, right });
     quiz.seconds += Math.min(SECONDS_PER_QUESTION, SECONDS_PER_QUESTION - (deadline - Date.now()) / 1000);
-
-    buttons.forEach((button, i) => {
-      button.disabled = true;
-      button.removeAttribute('aria-pressed');
-      const chosen = choice?.includes(i);
-      if (question.answers.includes(i)) mark(button, 'correct', several && chosen ? 'Correct, yours' : 'Correct');
-      else if (chosen) mark(button, 'wrong', 'Your answer');
-    });
-
-    const verdict = right ? 'Correct' : choice === null ? 'Time’s up' : 'Not quite';
-    feedback.append(
-      el('h3', { class: right ? 'good' : 'bad' }, verdict),
-      el('p', {}, question.explanation || 'There’s no explanation for this question yet.'));
 
     const last = index + 1 === questions.length;
     const next = el('button', { class: 'primary next', type: 'button', onclick: advance },
@@ -493,11 +456,6 @@ function showQuestion() {
 
   tick();
   timerId = setInterval(tick, 200);
-}
-
-function mark(button, className, label) {
-  button.classList.add(className);
-  button.append(el('span', { class: 'tag' }, label));
 }
 
 function advance() {

@@ -228,6 +228,79 @@ function questionEditor(start = {}, onchange = () => {}) {
   };
 }
 
+/** A working copy of the student's question screen, kept up to date with update(). */
+function studentPreview(label) {
+  let values = null;
+  let answered = false;
+  let choice = null; // what was tapped, or null to show the correct answer
+  const screen = el('div', { class: 'screen' });
+  const views = ['Before answering', 'After answering'].map((name, i) =>
+    el('button', { type: 'button', onclick: () => { answered = i === 1; choice = null; draw(); } }, name));
+
+  function draw() {
+    const { type, question, options, answers, explanation } = values;
+    const needed = type === 'multi' ? 2 : 1;
+    const ready = answers.length === needed;
+    const view = questionView({
+      question: question || 'Your question appears here',
+      options: options.map((option, i) => option || `Option ${'ABCDEF'[i]}`),
+      answers,
+      explanation,
+    }, (picked) => { answered = true; choice = picked; draw(); }, needed);
+    views.forEach((button, i) => button.setAttribute('aria-pressed', String(answered === (i === 1))));
+    screen.replaceChildren(
+      el('div', { class: 'hero' },
+        el('div', { class: 'bar' }, el('span', {}, el('b', {}, label), ' · Question 1 of 10')),
+        el('div', { class: 'clock' }, el('div', { class: 'track' }, el('div', { class: 'fill' })), el('span', { class: 'seconds' }, '60s'))),
+      el('div', { class: 'sheet' }, ...view.nodes));
+    if (!answered) return;
+    if (ready) {
+      const possible = choice?.length === needed && choice.every((i) => i < options.length);
+      view.reveal(possible ? choice : answers);
+    } else {
+      screen.querySelector('.feedback').append(el('p', {}, needed > 1 ? 'Tick the two correct answers to see the result.' : 'Mark the correct answer to see the result.'));
+    }
+  }
+
+  return {
+    node: el('section', { class: 'preview', 'aria-label': 'Student preview' },
+      el('h2', {}, 'Student preview'),
+      el('p', { class: 'hint' }, 'This changes as you type. Tap an answer to try it. Nothing is saved or scored here.'),
+      el('div', { class: 'tabs' }, ...views),
+      screen),
+    update(next, place = label) {
+      label = place;
+      if (values && next.type !== values.type) answered = false;
+      // Students only see the explanation after they answer.
+      else if (values && next.explanation !== values.explanation) answered = true;
+      values = next;
+      draw();
+    },
+  };
+}
+
+/** A Preview button, and the place where its preview opens. */
+function previewToggle(read, label) {
+  let preview = null;
+  const holder = el('div', { hidden: true });
+  const button = el('button', { class: 'link', type: 'button', 'aria-expanded': 'false', onclick: () => open(holder.hidden) }, 'Preview');
+  function open(yes) {
+    holder.hidden = !yes;
+    button.textContent = yes ? 'Close preview' : 'Preview';
+    button.setAttribute('aria-expanded', String(yes));
+    if (yes) update();
+  }
+  function update() {
+    if (holder.hidden) return;
+    if (!preview) {
+      preview = studentPreview(label);
+      holder.append(preview.node);
+    }
+    preview.update(read());
+  }
+  return { button, holder, open, update };
+}
+
 /** Questions need a subject to go in. */
 function needsSubject() {
   if (backend.subjects.length) return false;
@@ -240,7 +313,13 @@ function showAdd(existing = null, message = '') {
   if (needsSubject()) return;
   const place = placePicker(existing);
   const { subject } = place;
-  const editor = questionEditor(existing ?? {});
+  const editor = questionEditor(existing ?? {}, refresh);
+  const preview = studentPreview();
+  function refresh() {
+    preview.update(editor.read(), subjectOf(subject.value).label);
+  }
+  subject.addEventListener('change', refresh);
+  refresh();
   const id = existing?.id ?? backend.newQuestionId();
   const problem = el('p', { class: 'bad problem', role: 'alert' });
   const save = el('button', {
@@ -283,12 +362,11 @@ function showAdd(existing = null, message = '') {
   frame(existing ? 2 : 0,
     el('h1', { tabindex: '-1' }, existing ? 'Edit question' : 'Add a question'),
     el('p', { class: 'good', role: 'status' }, message),
-    el('div', { class: 'panel' },
-      ...place.nodes,
-      editor.node,
-      problem,
-      save,
-      ...(existing ? [el('button', { class: 'link', type: 'button', onclick: () => showQuestions() }, 'Cancel')] : [])));
+    el('div', { class: 'split' },
+      el('div', {}, ...place.nodes, editor.node),
+      preview.node,
+      el('div', {}, problem, save,
+        ...(existing ? [el('button', { class: 'link', type: 'button', onclick: () => showQuestions() }, 'Cancel')] : []))));
 }
 
 function showImport(message = '') {
@@ -389,8 +467,10 @@ function showDrafts(found, { subject, chapter }, saved) {
     const body = el('div', { hidden: true }, editor.node);
     const edit = el('button', { class: 'link', type: 'button', 'aria-expanded': 'false', onclick: () => open(body.hidden) }, 'Edit');
     const answer = el('p', { class: 'muted' });
+    const preview = previewToggle(() => editor.read(), subjectOf(subject).label);
 
     function open(yes) {
+      preview.open(yes);
       body.hidden = !yes;
       edit.textContent = yes ? 'Close' : 'Edit';
       edit.setAttribute('aria-expanded', String(yes));
@@ -400,12 +480,13 @@ function showDrafts(found, { subject, chapter }, saved) {
       item.values = values;
       title.textContent = values.question || 'Empty question';
       answer.textContent = values.answers.length ? `Answer: ${values.answers.map((i) => values.options[i]).join('; ')}` : '';
+      preview.update();
     }
     item.status = status;
     item.read = editor.read;
     item.open = open;
     item.node = el('li', {}, title, answer, status,
-      el('div', { class: 'row' }, edit,
+      el('div', { class: 'row' }, preview.button, edit,
         el('button', {
           class: 'link danger', type: 'button',
           onclick: () => {
@@ -415,7 +496,7 @@ function showDrafts(found, { subject, chapter }, saved) {
             count();
           },
         }, 'Remove')),
-      body);
+      body, preview.holder);
     update();
     return item;
   });
@@ -594,12 +675,13 @@ function questionList(questions, subject) {
     const remove = deleteButton(item, problem, () => showQuestions('Question deleted.'));
     const details = [TYPES.find(({ id }) => id === item.type).label, names.get(item.chapter)].filter(Boolean).join(' · ');
     const heading = el('h3', {}, item.question);
+    const preview = previewToggle(() => item, subjectOf(subject).label);
     const node = el('li', {},
       chapters.length ? el('label', { class: 'check top' }, box, heading) : heading,
       el('p', { class: 'muted' }, `${details} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
-      el('div', { class: 'row' },
+      el('div', { class: 'row' }, preview.button,
         el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'), remove),
-      problem);
+      problem, preview.holder);
     return { item, box, node };
   }
 }
