@@ -135,27 +135,43 @@ service cloud.firestore {
     }
 
     function validQuestion(q) {
-      return q.keys().hasOnly(['subject', 'chapter', 'type', 'question', 'options', 'answers', 'explanation', 'updatedAt'])
+      return q.keys().hasOnly(['subject', 'chapter', 'type', 'question', 'options', 'answers', 'explanation', 'picture', 'updatedAt'])
+        && q.get('picture', '') is string && q.get('picture', '').matches('^[A-Za-z0-9-]{0,60}$')
         && q.subject is string && validSubject(q.subject)
         && q.get('chapter', '') is string && q.get('chapter', '').size() <= 40
         && q.question is string && q.question.size() > 0 && q.question.size() <= 2000
         && q.explanation is string && q.explanation.size() <= 3000
-        && q.options is list && q.options.size() >= 2 && q.options.size() <= 6
+        && q.options is list && q.options.size() <= 6
         && q.answers is list
         && q.updatedAt == request.time
         && (
-          (q.type == 'single' && q.answers.size() == 1 && validAnswer(q.answers[0], q.options))
+          (q.type == 'single' && q.options.size() >= 2 && q.answers.size() == 1 && validAnswer(q.answers[0], q.options))
           || (q.type == 'truefalse' && q.options == ['True', 'False']
             && q.answers.size() == 1 && validAnswer(q.answers[0], q.options))
           || (q.type == 'multi' && q.options.size() >= 3 && q.answers.size() == 2
             && validAnswer(q.answers[0], q.options) && validAnswer(q.answers[1], q.options)
             && q.answers[0] < q.answers[1])
+          // The options of a typed question are the answers it accepts, with the one to show first.
+          || (q.type == 'typed' && q.options.size() >= 1 && q.answers == [0]
+            && q.options[0] is string && q.options[0].size() > 0 && q.options[0].size() <= 100)
         );
     }
 
     match /questions/{id} {
       allow read: if canStudy(resource.data.subject);
       allow create, update: if isTeacher() && validQuestion(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // The picture of one question, holding the same subject as the question.
+    match /pictures/{id} {
+      allow get: if isMember() && (resource == null || canStudy(resource.data.subject));
+      allow create, update: if isTeacher()
+        && id.matches('^[A-Za-z0-9-]{1,60}$')
+        && request.resource.data.keys().hasOnly(['subject', 'image'])
+        && validSubject(request.resource.data.subject)
+        && request.resource.data.image is string && request.resource.data.image.size() <= 500000
+        && request.resource.data.image.matches('^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$');
       allow delete: if isTeacher();
     }
 

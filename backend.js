@@ -16,6 +16,7 @@ const backend = {
   removed: [], // subjects a teacher has removed, which can be restored
   course: null, // { name, subjects: [code] } for a student in a course, or null to use every subject
   cache: new Map(), // subject code → questions, to save repeat downloads
+  pictures: new Map(), // picture id → its image, or null if it's missing, as a promise
   newest: null, // when the newest change in the cache was made; for teachers
 
   async start() {
@@ -165,6 +166,7 @@ const backend = {
     this.removed = [];
     this.course = null;
     this.cache.clear();
+    this.pictures.clear();
   },
 
   /** Questions added by teachers for one subject, newest first. */
@@ -288,11 +290,29 @@ const backend = {
     return this.db.collection('questions').doc().id;
   },
 
-  /** Save questions by id, so retrying after a lost connection can't duplicate them. */
+  /** A question's picture as a data address, or null if it's missing. Kept apart so opening a subject doesn't download them all. */
+  picture(id) {
+    if (!this.pictures.has(id)) {
+      const found = inTime(this.db.doc(`pictures/${id}`).get({ source: 'server' })).then((doc) => doc.data()?.image ?? null);
+      this.pictures.set(id, found);
+      found.catch(() => this.pictures.delete(id)); // so it can be tried again
+    }
+    return this.pictures.get(id);
+  },
+
+  /**
+   * Save questions by id, so retrying after a lost connection can't duplicate them.
+   * image is only there for a new picture. before is the saved version of a question being changed.
+   */
   async saveQuestions(questions) {
     const batch = this.db.batch();
-    for (const { id, subject, chapter = '', type, question, options, answers, explanation } of questions) {
-      batch.set(this.db.doc(`questions/${id}`), { subject, chapter, type, question, options, answers, explanation, updatedAt: now() });
+    for (const { id, subject, chapter = '', type, question, options, answers, explanation, picture = '', image, before } of questions) {
+      batch.set(this.db.doc(`questions/${id}`), {
+        subject, chapter, type, question, options, answers, explanation, ...(picture ? { picture } : {}), updatedAt: now(),
+      });
+      if (image) batch.set(this.db.doc(`pictures/${picture}`), { subject, image });
+      else if (picture && before.subject !== subject) batch.update(this.db.doc(`pictures/${picture}`), { subject });
+      if (before?.picture && before.picture !== picture) batch.delete(this.db.doc(`pictures/${before.picture}`));
     }
     await inTime(batch.commit());
   },
@@ -305,9 +325,12 @@ const backend = {
     }
   },
 
-  async deleteQuestion(id) {
+  async deleteQuestion({ id, picture }) {
+    const batch = this.db.batch();
+    batch.delete(this.db.doc(`questions/${id}`));
+    if (picture) batch.delete(this.db.doc(`pictures/${picture}`));
     try {
-      await inTime(this.db.doc(`questions/${id}`).delete());
+      await inTime(batch.commit());
     } catch (error) {
       this.cache.clear(); // it may still have been deleted
       throw error;

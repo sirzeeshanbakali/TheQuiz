@@ -298,7 +298,12 @@ async function similarQuestions(subject, { like, seen }) {
 }
 
 async function startQuiz(subject, plan) {
-  const questions = await loadOrGoHome(subject, () => pickQuestions(subject, plan));
+  const questions = await loadOrGoHome(subject, async () => {
+    const picked = await pickQuestions(subject, plan);
+    // Ready before the timer starts. One that fails is tried again when its question is shown.
+    await Promise.all(picked.map(({ picture }) => picture && backend.picture(picture).catch(() => null)));
+    return picked;
+  });
   if (!questions) return;
   if (!questions.length) {
     showHome(`${subject.label} has no questions yet.`);
@@ -457,7 +462,7 @@ function showQuestion() {
     if (left === 0) answer(null);
   }
 
-  /** choice is a list of option positions, or null when time ran out. */
+  /** choice is a list of option positions or typed text, or null when time ran out. */
   function answer(choice) {
     if (answered) return;
     // A tap can arrive before the tick that would have ended the question.
@@ -489,10 +494,6 @@ function advance() {
 
 function quit() {
   if (confirm('Quit this quiz? Your answers will be lost.')) showStart();
-}
-
-function optionList(question, choice) {
-  return choice.map((i) => question.options[i]).join('; ');
 }
 
 /** An icon button that offers up to ten questions like this one. */
@@ -554,13 +555,14 @@ function showResults() {
       el('h2', {}, `Wrong answers (${missed.length})`),
       el('ol', { class: 'review' }, ...missed.map(({ question, choice }) =>
         el('li', {},
-          el('h3', {}, question.question),
+          ...richText(question.question, 'h3'),
+          ...pictureNodes(question),
           el('dl', {},
             el('dt', {}, 'You'),
-            el('dd', { class: 'bad' }, choice === null ? 'Ran out of time' : optionList(question, choice)),
+            el('dd', { class: 'bad' }, choice === null ? 'Ran out of time' : answerText(question, choice)),
             el('dt', {}, 'Correct'),
-            el('dd', { class: 'good' }, optionList(question, question.answers))),
-          el('p', {}, question.explanation),
+            el('dd', { class: 'good' }, answerText(question, question.answers))),
+          ...richText(question.explanation),
           ...moreLikeThis(subject, question, seen)))),
     ] : []),
     ...(correct.length ? [
@@ -568,8 +570,9 @@ function showResults() {
         el('summary', {}, `Right answers (${correct.length})`),
         el('ol', { class: 'review' }, ...correct.map(({ question }) =>
           el('li', {},
-            el('h3', {}, question.question),
-            el('p', { class: 'good' }, optionList(question, question.answers)),
+            ...richText(question.question, 'h3'),
+            ...pictureNodes(question),
+            el('p', { class: 'good' }, answerText(question, question.answers)),
             ...moreLikeThis(subject, question, seen))))),
     ] : [])
   );
