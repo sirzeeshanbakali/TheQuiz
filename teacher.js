@@ -701,10 +701,10 @@ function showDrafts(found, { subject, chapter }, saved) {
     try {
       await busy(save, 'Saving…', async () => {
         while (drafts.length) {
-          // Firebase limits how much can be saved at once.
+          // Small parts, so a slow connection can finish each one in time.
           let size = 0;
           let length = 0;
-          while (length < Math.min(drafts.length, 100) && (!length || size + (drafts[length].values.image?.length ?? 0) < 1500000)) {
+          while (length < Math.min(drafts.length, 50) && (!length || size + (drafts[length].values.image?.length ?? 0) < 250000)) {
             size += drafts[length].values.image?.length ?? 0;
             length += 1;
           }
@@ -712,12 +712,13 @@ function showDrafts(found, { subject, chapter }, saved) {
           await backend.saveQuestions(part.map((item) => ({ id: item.id, subject, chapter, ...item.read() })));
           part.forEach((item) => item.node.remove());
           drafts = drafts.slice(length);
+          save.textContent = `Saving… ${total - drafts.length} of ${total}`;
         }
       });
     } catch (error) {
       if (!save.isConnected) return;
       count();
-      problem.textContent = errorMessage(error);
+      problem.textContent = `${total > drafts.length ? `${total - drafts.length} saved, ${drafts.length} left. ` : ''}${errorMessage(error)}`;
       return;
     }
     if (!save.isConnected) return;
