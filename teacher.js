@@ -793,16 +793,16 @@ function questionList(questions, subject) {
   const move = el('button', {
     class: 'primary', type: 'button',
     onclick: async () => {
-      const ids = rows.filter(({ box }) => box.checked).map(({ item }) => item.id);
+      const chosen = rows.filter(({ box }) => box.checked).map(({ item }) => item);
       const place = target.selectedOptions[0].textContent;
       problem.textContent = '';
       try {
-        await busy(move, 'Moving…', () => backend.moveQuestions(ids, target.value));
+        await busy(move, 'Moving…', () => backend.moveQuestions(chosen, target.value));
       } catch (error) {
         problem.textContent = errorMessage(error);
         return;
       }
-      if (move.isConnected) showQuestions(`${ids.length} moved to ${place}.`);
+      if (move.isConnected) showQuestions(`${chosen.length} moved to ${place}.`);
     },
   });
   const bar = el('div', { class: 'sticky' }, problem, el('div', { class: 'move' }, target, move));

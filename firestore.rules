@@ -163,6 +163,22 @@ service cloud.firestore {
       allow delete: if isTeacher();
     }
 
+    // The same questions, kept together so Firebase counts fewer downloads.
+    // state exists once every question is in a bundle.
+    match /bundles/{id} {
+      allow get: if id == 'state' && isMember();
+      allow read: if canStudy(resource.data.subject);
+      allow create, update: if isTeacher() && id == 'state'
+        && request.resource.data.keys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt is timestamp;
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['subject', 'questions'])
+        && validSubject(request.resource.data.subject)
+        && id.matches('^[A-Z0-9]{2,8}-[0-7]$') && id.split('-')[0] == request.resource.data.subject
+        && request.resource.data.questions is map;
+      allow delete: if isTeacher();
+    }
+
     // The picture of one question, holding the same subject as the question.
     match /pictures/{id} {
       allow get: if isMember() && (resource == null || canStudy(resource.data.subject));
