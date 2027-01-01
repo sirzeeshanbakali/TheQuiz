@@ -4,6 +4,7 @@ const TYPES = [
   { id: 'single', label: 'One answer' },
   { id: 'multi', label: 'Two answers' },
   { id: 'truefalse', label: 'True / False' },
+  { id: 'typed', label: 'Typed answer' },
 ];
 const TABS = [
   { label: 'Add question', open: () => showAdd() },
@@ -84,9 +85,13 @@ function questionProblem({ type, question, options, answers, explanation }) {
   if (!question) return 'Write the question.';
   if (question.length > 2000) return 'Shorten the question to 2,000 characters.';
   if (explanation.length > 3000) return 'Shorten the explanation to 3,000 characters.';
+  if (type === 'typed') {
+    if (!options[0]) return 'Write the correct answer.';
+    if (options.some((option) => option.length > 100)) return 'Shorten the answers to 100 characters.';
+  }
   if (options.some((option) => !option)) return 'Fill in or remove the empty options.';
-  if (options.length < (type === 'multi' ? 3 : 2)) return `Add at least ${type === 'multi' ? 'three' : 'two'} options.`;
-  if (new Set(options.map((option) => option.toLowerCase())).size < options.length) return 'Two options are the same.';
+  if (type !== 'typed' && options.length < (type === 'multi' ? 3 : 2)) return `Add at least ${type === 'multi' ? 'three' : 'two'} options.`;
+  if (new Set(options.map((option) => option.toLowerCase())).size < options.length) return type === 'typed' ? 'Two of the answers are the same.' : 'Two options are the same.';
   if (type === 'multi' && answers.length !== 2) return 'Tick the two correct answers.';
   if (type !== 'multi' && answers.length !== 1) return 'Mark the correct answer.';
   return '';
@@ -102,13 +107,13 @@ function plain(text) {
     .replace(/[.:;?!…]+$/, '');
 }
 
-/** What makes a question the same as another: its wording, and its options in any order. */
-function fingerprint({ question, options }) {
+/** What makes a question the same as another: its wording, its picture, and its options in any order. */
+function fingerprint({ question, options, picture = '' }) {
   const choices = options.map(plain).sort().join('\n');
   const wording = plain(question);
   return {
     wording,
-    whole: `${choices === TRUE_FALSE ? plain(wording.replace(/^trueorfalse[:.?-]*|\(?trueorfalse[?.)]*$/g, '')) : wording}\n${choices}`,
+    whole: `${choices === TRUE_FALSE ? plain(wording.replace(/^trueorfalse[:.?-]*|\(?trueorfalse[?.)]*$/g, '')) : wording}\n${choices}${picture && `\n${picture.split('-')[1]}`}`,
   };
 }
 
@@ -133,6 +138,47 @@ function placeName({ subject, chapter }) {
   return name ? `${subjectOf(subject).label}, ${name}` : subjectOf(subject).label;
 }
 
+/** A short code that is the same for the same text. */
+function checksum(text) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+    b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+/** Open a picture file, ready to save. */
+async function readPicture(file) {
+  const address = URL.createObjectURL(file);
+  try {
+    const photo = el('img', { src: address });
+    await photo.decode();
+    const canvas = el('canvas', { width: photo.naturalWidth || 1000, height: photo.naturalHeight || 1000 });
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff'; // behind see-through pictures
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    return shrink(canvas);
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+}
+
+/** A picture as a data address small enough to save: sharp PNG for graphs, JPEG for photos. */
+function shrink(canvas) {
+  const LIMIT = 300000;
+  for (let side = 1200; ; side *= 0.75) {
+    const scale = Math.min(1, side / Math.max(canvas.width, canvas.height));
+    const small = el('canvas', { width: Math.max(1, Math.round(canvas.width * scale)), height: Math.max(1, Math.round(canvas.height * scale)) });
+    const context = small.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(canvas, 0, 0, small.width, small.height);
+    for (const data of [small.toDataURL('image/png'), small.toDataURL('image/jpeg', 0.85)]) if (data.length <= LIMIT) return data;
+  }
+}
+
 let editorCount = 0;
 
 /** An editable question. read() returns its current values, tidied up. */
@@ -141,9 +187,13 @@ function questionEditor(start = {}, onchange = () => {}) {
   let type = start.type ?? 'single';
   let options = [...(start.options ?? ['', '', '', ''])];
   let answers = new Set(start.answers ?? []);
-  let written = options; // kept so switching to True / False and back loses nothing
+  // Kept so switching type and back loses nothing.
+  let written = type === 'typed' ? ['', '', '', ''] : options;
+  let accepted = type === 'typed' ? options : [''];
+  // image is only set for a new picture. The last part of its id is the same for the same picture.
+  let { picture = '', image } = start;
 
-  const question = el('textarea', { rows: 3, oninput: onchange });
+  const question = el('textarea', { rows: 3, oninput: onchange, onpaste: paste });
   question.value = start.question ?? '';
   const explanation = el('textarea', { rows: 3, oninput: onchange });
   explanation.value = start.explanation ?? '';
@@ -151,14 +201,66 @@ function questionEditor(start = {}, onchange = () => {}) {
   const typeButtons = TYPES.map(({ id, label }) => el('button', { type: 'button', onclick: () => setType(id) }, label));
   const hint = el('p', { class: 'hint' });
   const rows = el('div');
+  const legend = el('legend');
+
+  const pictureBox = el('div');
+  const pictureProblem = el('p', { class: 'bad', role: 'alert' });
+  const file = el('input', { type: 'file', accept: 'image/*', onchange: () => usePicture(file.files[0]) });
+
+  async function usePicture(chosen) {
+    if (!chosen) return;
+    pictureProblem.textContent = '';
+    try {
+      setPicture(await readPicture(chosen));
+    } catch (error) {
+      console.warn(error);
+      pictureProblem.textContent = 'That picture couldn’t be read. Try a PNG or JPG.';
+    }
+    file.value = '';
+  }
+
+  function setPicture(data) {
+    image = data;
+    picture = data ? `${backend.newQuestionId()}-${checksum(data)}` : '';
+    drawPicture();
+    onchange();
+  }
+
+  function drawPicture() {
+    pictureBox.replaceChildren(...(picture ? [
+      ...pictureNodes({ picture, image }),
+      el('button', { class: 'link danger', type: 'button', onclick: () => setPicture(undefined) }, 'Remove picture'),
+    ] : []));
+  }
+
+  /** Pasted cells become a table, and a pasted screenshot becomes the picture. */
+  function paste(event) {
+    const text = event.clipboardData.getData('text/plain');
+    const shot = [...event.clipboardData.files].find((item) => item.type.startsWith('image/'));
+    if (/\t/.test(text)) {
+      event.preventDefault();
+      const rows = text.replace(/\r/g, '').trimEnd().split('\n').map((line) => line.split('\t').map((cell) => cell.trim().replace(/\|/g, '/')).join(' | '));
+      const before = question.value.slice(0, question.selectionStart);
+      const after = question.value.slice(question.selectionEnd);
+      question.setRangeText(`${before && !before.endsWith('\n') ? '\n' : ''}${rows.join('\n')}${after.startsWith('\n') ? '' : '\n'}`, question.selectionStart, question.selectionEnd, 'end');
+      onchange();
+    } else if (shot && !text) {
+      event.preventDefault();
+      usePicture(shot);
+    }
+  }
 
   function setType(id) {
     if (id === type) return;
-    if (type !== 'truefalse') written = options;
+    if (type === 'typed') accepted = options;
+    else if (type !== 'truefalse') written = options;
     if (id === 'truefalse') {
       options = ['True', 'False'];
       answers.clear();
-    } else if (type === 'truefalse') {
+    } else if (id === 'typed') {
+      options = accepted;
+      answers = new Set([0]);
+    } else if (type === 'truefalse' || type === 'typed') {
       options = written.length > 2 ? written : ['', '', '', ''];
       answers.clear();
     } else if (id === 'single' && answers.size > 1) {
@@ -169,10 +271,33 @@ function questionEditor(start = {}, onchange = () => {}) {
     onchange();
   }
 
+  function drawAccepted() {
+    legend.textContent = 'Correct answer';
+    hint.textContent = 'Students type this. For numbers, $ signs, commas and units like “hours” don’t matter.';
+    rows.replaceChildren(
+      ...options.map((option, i) => {
+        const text = el('input', {
+          type: 'text', 'aria-label': i ? `Also accept ${i}` : 'Correct answer', placeholder: i ? 'Also accept' : 'Such as 1,250',
+          oninput: () => { options[i] = text.value; onchange(); },
+        });
+        text.value = option;
+        return el('div', { class: 'answer-row typed-row' }, text,
+          i ? el('button', { class: 'icon', type: 'button', 'aria-label': `Remove answer ${i + 1}`, onclick: () => { options.splice(i, 1); draw(); onchange(); } }, '✕') : '');
+      }),
+      options.length < 6
+        ? el('button', { class: 'link', type: 'button', onclick: () => { options.push(''); draw(); rows.querySelectorAll('input')[options.length - 1].focus(); onchange(); } }, 'Accept another answer')
+        : '');
+  }
+
   function draw() {
     const several = type === 'multi';
     const fixed = type === 'truefalse';
     typeButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(TYPES[i].id === type)));
+    if (type === 'typed') {
+      drawAccepted();
+      return;
+    }
+    legend.textContent = 'Options';
     hint.textContent = several ? 'Tick the two correct answers. Students must find both.' : 'Mark the correct answer.';
     rows.replaceChildren(
       ...options.map((option, i) => {
@@ -211,12 +336,17 @@ function questionEditor(start = {}, onchange = () => {}) {
     onchange();
   }
 
+  if (image && !picture) picture = `${backend.newQuestionId()}-${checksum(image)}`; // from a PDF
   draw();
+  drawPicture();
   return {
     node: el('div', {},
-      el('fieldset', {}, el('legend', {}, 'Question type'), el('div', { class: 'tabs' }, ...typeButtons)),
-      field('Question', question),
-      el('fieldset', {}, el('legend', {}, 'Options'), hint, rows),
+      el('fieldset', {}, el('legend', {}, 'Question type'), el('div', { class: 'tabs types' }, ...typeButtons)),
+      field('Question', question, 'To add a table, paste it from Excel or Word. Or type one row per line, with | between columns.'),
+      field('Picture', file, 'Optional. Choose a graph or photo.'),
+      pictureProblem,
+      pictureBox,
+      el('fieldset', {}, legend, hint, rows),
       field('Explanation', explanation, 'Optional. Students see it after they answer.')),
     read: () => ({
       type,
@@ -224,6 +354,8 @@ function questionEditor(start = {}, onchange = () => {}) {
       options: options.map((option) => option.trim()),
       answers: [...answers].sort(),
       explanation: explanation.value.trim(),
+      picture,
+      image,
     }),
   };
 }
@@ -238,12 +370,16 @@ function studentPreview(label) {
     el('button', { type: 'button', onclick: () => { answered = i === 1; choice = null; draw(); } }, name));
 
   function draw() {
-    const { type, question, options, answers, explanation } = values;
+    const { type, question, options, answers, explanation, picture, image } = values;
     const needed = type === 'multi' ? 2 : 1;
-    const ready = answers.length === needed;
+    const typed = type === 'typed';
+    const ready = typed ? Boolean(options[0]) : answers.length === needed;
     const view = questionView({
+      type,
+      picture,
+      image,
       question: question || 'Your question appears here',
-      options: options.map((option, i) => option || `Option ${'ABCDEF'[i]}`),
+      options: typed ? options.filter((option, i) => option || !i) : options.map((option, i) => option || `Option ${'ABCDEF'[i]}`),
       answers,
       explanation,
     }, (picked) => { answered = true; choice = picked; draw(); }, needed);
@@ -255,10 +391,14 @@ function studentPreview(label) {
       el('div', { class: 'sheet' }, ...view.nodes));
     if (!answered) return;
     if (ready) {
+      if (typed) {
+        view.reveal(choice ?? options[0]);
+        return;
+      }
       const possible = choice?.length === needed && choice.every((i) => i < options.length);
       view.reveal(possible ? choice : answers);
     } else {
-      screen.querySelector('.feedback').append(el('p', {}, needed > 1 ? 'Tick the two correct answers to see the result.' : 'Mark the correct answer to see the result.'));
+      screen.querySelector('.feedback').append(el('p', {}, typed ? 'Write the correct answer to see the result.' : needed > 1 ? 'Tick the two correct answers to see the result.' : 'Mark the correct answer to see the result.'));
     }
   }
 
@@ -338,7 +478,7 @@ function showAdd(existing = null, message = '') {
           const same = !unchanged && finder.same(values, id);
           if (same) return same;
           similar = finder.similar(values, id);
-          await backend.saveQuestions([{ id, ...target, ...values }]);
+          await backend.saveQuestions([{ id, ...target, ...values, before: existing }]);
           return null;
         });
         if (repeat) {
@@ -354,7 +494,7 @@ function showAdd(existing = null, message = '') {
         localStorage.setItem(LAST_SUBJECT, subject.value);
         showQuestions('Changes saved.');
       } else {
-        showAdd(null, `Question added to ${subjectOf(target.subject).label}.${similar ? ' Another question there has the same wording but different options.' : ''}`);
+        showAdd(null, `Question added to ${subjectOf(target.subject).label}.${similar ? ' Another question there has the same wording but different options or picture.' : ''}`);
       }
     },
   }, existing ? 'Save changes' : 'Add question');
@@ -380,8 +520,7 @@ function showImport(message = '') {
     status.textContent = 'Reading the PDF…';
     file.disabled = true;
     try {
-      const text = await readPdfText(file.files[0]);
-      const drafts = parseQuestions(text);
+      const { drafts, text } = await readQuestions(file.files[0]);
       if (!file.isConnected) return; // they moved to another tab meanwhile
       if (drafts.length) {
         const target = place.read();
@@ -399,7 +538,7 @@ function showImport(message = '') {
         if (file.isConnected) showDrafts(drafts, target, saved);
         return;
       }
-      status.textContent = text.trim()
+      status.textContent = text
         ? 'No questions found. Check that they are numbered and set out like the example below.'
         : 'This PDF has no readable text. It’s probably a scan or photo, so its questions need to be typed in.';
     } catch (error) {
@@ -437,8 +576,16 @@ function showImport(message = '') {
       '',
       '3. Drawings are an expense. True or false?',
       'Answer: False',
+      '',
+      '4. Use the table to find the total cost in dollars.',
+      'Item      | $',
+      'Materials | 700',
+      'Labour    | 550',
+      'Answer: 1,250',
     ].join('\n')),
-    el('p', { class: 'hint' }, 'An answer key at the end works too, such as “Answer key” followed by “1. B  2. A, C”.'));
+    el('p', { class: 'hint' }, 'An answer key at the end works too, such as “Answer key” followed by “1. B  2. A, C”.'),
+    el('p', { class: 'hint' }, 'A question with no options becomes a typed answer. Put “or” between answers that are both right, such as “Answer: 12.5 or 13”.'),
+    el('p', { class: 'hint' }, 'Tables and pictures come in with their question. Put them under the question and above its options. Some graphs are drawn as lines, not saved as pictures, and can’t be read. For those, take a screenshot and add it with Edit.'));
 }
 
 /** Imported questions to check. Nothing is stored until the teacher saves. */
@@ -478,8 +625,8 @@ function showDrafts(found, { subject, chapter }, saved) {
     function update() {
       const values = editor.read();
       item.values = values;
-      title.textContent = values.question || 'Empty question';
-      answer.textContent = values.answers.length ? `Answer: ${values.answers.map((i) => values.options[i]).join('; ')}` : '';
+      title.textContent = briefText(values.question) || 'Empty question';
+      answer.textContent = [values.answers.length ? `Answer: ${answerText(values, values.answers)}` : '', values.picture && 'Has a picture'].filter(Boolean).join(' · ');
       preview.update();
     }
     item.status = status;
@@ -517,7 +664,7 @@ function showDrafts(found, { subject, chapter }, saved) {
         : again ? 'Repeated: the same question is higher up this list.'
           : questionProblem(values);
       status.textContent = item.problem || (finder.similar(values, item.id)
-        ? 'Ready. A saved question has the same wording but different options.' : 'Ready');
+        ? 'Ready. A saved question has the same wording but different options or picture.' : 'Ready');
       status.classList.toggle('bad', Boolean(item.problem));
       status.classList.toggle('good', !item.problem);
     }
@@ -554,10 +701,17 @@ function showDrafts(found, { subject, chapter }, saved) {
     try {
       await busy(save, 'Saving…', async () => {
         while (drafts.length) {
-          const part = drafts.slice(0, 100);
+          // Firebase limits how much can be saved at once.
+          let size = 0;
+          let length = 0;
+          while (length < Math.min(drafts.length, 100) && (!length || size + (drafts[length].values.image?.length ?? 0) < 1500000)) {
+            size += drafts[length].values.image?.length ?? 0;
+            length += 1;
+          }
+          const part = drafts.slice(0, length);
           await backend.saveQuestions(part.map((item) => ({ id: item.id, subject, chapter, ...item.read() })));
           part.forEach((item) => item.node.remove());
-          drafts = drafts.slice(100);
+          drafts = drafts.slice(length);
         }
       });
     } catch (error) {
@@ -673,12 +827,12 @@ function questionList(questions, subject) {
     const box = el('input', { type: 'checkbox' });
     const problem = el('p', { class: 'bad', role: 'alert' });
     const remove = deleteButton(item, problem, () => showQuestions('Question deleted.'));
-    const details = [TYPES.find(({ id }) => id === item.type).label, names.get(item.chapter)].filter(Boolean).join(' · ');
-    const heading = el('h3', {}, item.question);
+    const details = [TYPES.find(({ id }) => id === item.type).label, item.picture && 'Picture', names.get(item.chapter)].filter(Boolean).join(' · ');
+    const heading = el('h3', {}, briefText(item.question));
     const preview = previewToggle(() => item, subjectOf(subject).label);
     const node = el('li', {},
       chapters.length ? el('label', { class: 'check top' }, box, heading) : heading,
-      el('p', { class: 'muted' }, `${details} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
+      el('p', { class: 'muted' }, `${details} · Answer: ${answerText(item, item.answers)}`),
       el('div', { class: 'row' }, preview.button,
         el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'), remove),
       problem, preview.holder);
@@ -690,9 +844,9 @@ function deleteButton(item, problem, done) {
   const button = el('button', {
     class: 'link danger', type: 'button',
     onclick: async () => {
-      if (!confirm(`Delete this question?\n\n${item.question}`)) return;
+      if (!confirm(`Delete this question?\n\n${briefText(item.question)}`)) return;
       try {
-        await busy(button, 'Deleting…', () => backend.deleteQuestion(item.id));
+        await busy(button, 'Deleting…', () => backend.deleteQuestion(item));
         if (button.isConnected) done();
       } catch (error) {
         problem.textContent = errorMessage(error);
@@ -749,9 +903,9 @@ async function showStatistics(message = '') {
   function repeatedRow(copies) {
     const problem = el('p', { class: 'bad', role: 'alert' });
     return el('li', {},
-      el('h3', {}, copies[0].question),
+      el('h3', {}, briefText(copies[0].question)),
       ...copies.map((item) => el('div', { class: 'copy' },
-        el('p', { class: 'muted' }, `${placeName(item)} · Answer: ${item.answers.map((i) => item.options[i]).join('; ')}`),
+        el('p', { class: 'muted' }, `${placeName(item)} · Answer: ${answerText(item, item.answers)}`),
         el('div', { class: 'row' },
           el('button', { class: 'link', type: 'button', onclick: () => showAdd(item) }, 'Edit'),
           deleteButton(item, problem, () => showStatistics('Question deleted.'))))),

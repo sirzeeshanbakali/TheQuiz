@@ -2,7 +2,7 @@
 
 A mobile-friendly quiz for FA1, MA1, FA2 and MA2. It's plain HTML, CSS and JavaScript, with no build step.
 
-Each quiz has 10 multiple-choice questions with 60 seconds per question, an explanation after each answer, and a final score with a review of wrong answers.
+Each quiz has 10 questions with 60 seconds per question, an explanation after each answer, and a final score with a review of wrong answers.
 
 With a free Firebase project connected, it also has:
 
@@ -10,7 +10,7 @@ With a free Firebase project connected, it also has:
 - student approval, so only people a teacher approves can take quizzes
 - chapters to practise one at a time, and mocks that students build from the chapters they choose
 - a leaderboard for each subject in each batch, showing each person's best full quiz
-- a teacher panel (`teacher.html`) for adding one-answer, two-answer and true/false questions, by hand or from a PDF
+- a teacher panel (`teacher.html`) for adding one-answer, two-answer, true/false and typed-answer questions, with tables and pictures, by hand or from a PDF
 - statistics showing how many questions of each type every subject and chapter has
 
 If `FIREBASE_CONFIG` is set to `null` in `firebase-config.js`, the quiz works without accounts and those features stay hidden.
@@ -41,11 +41,19 @@ Chapter quizzes and mocks use only your own questions and don't count for the le
 
 While you add or edit a question, **Student preview** shows it as students will see it and changes as you type. Tap an answer to try it. Imported and saved questions have a **Preview** button too. Previews don't save anything or count for the leaderboard.
 
+### Typed answers, tables and pictures
+
+- **Typed answer.** Choose this type for a question with no options. Students type a number or a word. `1250`, `1,250` and `$1,250.00` all count as the same number, and capitals don't matter. Use **Accept another answer** if more than one answer is right, for example after rounding.
+- **Tables.** Copy the cells in Excel or Word and paste them into the question. You can also type one row per line with `|` between the columns. The first row is the heading.
+- **Pictures.** Choose a graph or photo under **Picture**, or paste a screenshot into the question. It is made smaller to save data. Students can tap it to see it larger.
+
+All three also work in **Import PDF**. A question with no options becomes a typed answer, with "or" between answers that are both right. Tables and pictures go between the question and its options. Graphs drawn as lines rather than saved as pictures can't be read, so add a screenshot of those with **Edit**. Always check the questions before you save.
+
 ### Count questions and avoid repeats
 
-**Statistics** counts the one-answer, two-answer and true/false questions in each subject and chapter. It also lists any questions saved more than once.
+**Statistics** counts the one-answer, two-answer, true/false and typed-answer questions in each subject and chapter. It also lists any questions saved more than once.
 
-The panel won't save a question that is already in the same subject, in any chapter. Two questions are the same if their wording and options match, ignoring capitals, spaces, closing punctuation and the order of the options. The same wording with different options is allowed, because exams often reuse phrases such as "Which of these is correct?".
+The panel won't save a question that is already in the same subject, in any chapter. Two questions are the same if their wording, options and picture match, ignoring capitals, spaces, closing punctuation and the order of the options. The same wording with different options is allowed, because exams often reuse phrases such as "Which of these is correct?".
 
 ### Practise similar questions
 
@@ -87,7 +95,7 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
-Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=17` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=18` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
 
 ## Run it locally
 
