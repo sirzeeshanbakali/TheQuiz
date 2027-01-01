@@ -17,8 +17,11 @@ async function readQuestions(file) {
     const pictures = [];
     const lines = [];
     for (const { page, boxes } of pages) {
-      // A picture in the same place on other pages is a logo or a background.
-      const own = boxes.filter((box) => pages.filter((other) => other.boxes.some((same) => String(same) === String(box))).length === 1);
+      // A picture in the top or bottom margin, at the same place on other pages, is a logo.
+      const [, bottom, , top] = page.view;
+      const margin = (top - bottom) * 0.12;
+      const own = boxes.filter((box) => (box[1] < top - margin && box[3] > bottom + margin)
+        || pages.filter((other) => other.boxes.some((same) => String(same) === String(box))).length === 1);
       const { items } = await page.getTextContent();
       const pageLines = pageText(items, own);
       // A number alone at the top or bottom of a page is the page number.
@@ -131,7 +134,7 @@ function pageText(items, boxes) {
         cell.text += item.str;
         cell.right = x + item.width;
       } else line.cells.push({ text: item.str, left: x, right: x + item.width });
-    }
+    } else if (line.cells.length) line.cells.at(-1).text += ' ';
     last = { y, end: x + item.width, height };
   }
   const clean = (text) => text.replace(/\s+/g, ' ').trim();
