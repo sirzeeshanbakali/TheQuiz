@@ -51,6 +51,8 @@ All three also work in **Import PDF**. A question with no options becomes a type
 
 ### Count questions and avoid repeats
 
+To clear out a subject, open **Questions**, choose the subject and tap **Delete all**. Choose a chapter first to delete only that chapter's questions. This can't be undone. Other subjects, chapter names, students and scores stay.
+
 **Statistics** counts the one-answer, two-answer, true/false and typed-answer questions in each subject and chapter. It also lists any questions saved more than once.
 
 The panel won't save a question that is already in the same subject, in any chapter. Two questions are the same if their wording, options and picture match, ignoring capitals, spaces, closing punctuation and the order of the options. The same wording with different options is allowed, because exams often reuse phrases such as "Which of these is correct?".
@@ -96,7 +98,7 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
-Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=20` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=21` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
 
 ## Run it locally
 

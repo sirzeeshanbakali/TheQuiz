@@ -374,19 +374,27 @@ const backend = {
     }
   },
 
-  async deleteQuestion({ id, subject, picture }) {
+  /** Delete questions and their pictures, calling progress with how many are gone so far. */
+  async deleteQuestions(questions, progress = () => {}) {
     await this.useBundles();
-    const batch = this.db.batch();
-    batch.delete(this.db.doc(`questions/${id}`));
-    if (picture) batch.delete(this.db.doc(`pictures/${picture}`));
-    this.addToBundles(batch, [], [{ id, subject }]);
-    try {
-      await inTime(batch.commit());
-    } catch (error) {
-      this.cache.clear(); // it may still have been deleted
-      throw error;
+    for (let i = 0; i < questions.length; i += 100) {
+      const part = questions.slice(i, i + 100);
+      const batch = this.db.batch();
+      for (const { id, picture } of part) {
+        batch.delete(this.db.doc(`questions/${id}`));
+        if (picture) batch.delete(this.db.doc(`pictures/${picture}`));
+      }
+      this.addToBundles(batch, [], part);
+      try {
+        await inTime(batch.commit(), 60);
+      } catch (error) {
+        this.cache.clear(); // they may still have been deleted
+        throw error;
+      }
+      const ids = new Set(part.map(({ id }) => id));
+      for (const [code, saved] of this.cache) this.cache.set(code, saved.filter(({ id }) => !ids.has(id)));
+      progress(i + part.length);
     }
-    for (const [code, questions] of this.cache) this.cache.set(code, questions.filter((item) => item.id !== id));
   },
 
   /** Save a result if it beats this person's best. Returns whether it did. */
