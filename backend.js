@@ -314,7 +314,7 @@ const backend = {
       else if (picture && before.subject !== subject) batch.update(this.db.doc(`pictures/${picture}`), { subject });
       if (before?.picture && before.picture !== picture) batch.delete(this.db.doc(`pictures/${before.picture}`));
     }
-    await inTime(batch.commit());
+    await inTime(batch.commit(), 90); // pictures take a while on a slow connection
   },
 
   async moveQuestions(ids, chapter) {
@@ -378,11 +378,11 @@ function loadScript(src) {
   });
 }
 
-/** Firebase waits forever when offline, so give up after 15 seconds. */
-function inTime(promise) {
+/** Firebase waits forever when offline, so give up in the end. */
+function inTime(promise, seconds = 15) {
   let id;
   const limit = new Promise((_, reject) => {
-    id = setTimeout(() => reject(Object.assign(new Error('Timed out'), { code: 'timeout' })), 15000);
+    id = setTimeout(() => reject(Object.assign(new Error('Timed out'), { code: 'timeout' })), seconds * 1000);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(id));
 }
@@ -401,10 +401,12 @@ function errorMessage(error) {
     'auth/user-disabled': 'This account has been turned off. Ask your teacher for help.',
     'auth/too-many-requests': 'Too many tries. Wait a few minutes, then try again.',
     'auth/operation-not-allowed': 'Email sign-up isn’t turned on in Firebase yet. See the README.',
+    timeout: 'That took too long. Your connection may be slow or off. Try again.',
+    'resource-exhausted': 'Firebase’s free daily limit is used up. Try again tomorrow.',
     'permission-denied': 'Firebase refused this. Check that the rules in firestore.rules are published.',
   };
   if (error.code === 'permission-denied' && backend.user && !backend.user.teacher) {
     return 'Your account can’t do this right now. If it keeps happening, tell your teacher.';
   }
-  return messages[error.code] ?? 'That didn’t work. Check your connection, then try again.';
+  return messages[error.code] ?? `That didn’t work. Check your connection, then try again.${error.code && error.code !== 'timeout' ? ` (${error.code})` : ''}`;
 }
