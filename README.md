@@ -37,6 +37,10 @@ To change the order, drag the ⠿ handle beside a subject or chapter, or tap it 
 
 Chapter quizzes and mocks use only your own questions and don't count for the leaderboard.
 
+### Preview as a student
+
+While you add or edit a question, **Student preview** shows it as students will see it and changes as you type. Tap an answer to try it. Imported and saved questions have a **Preview** button too. Previews don't save anything or count for the leaderboard.
+
 ### Count questions and avoid repeats
 
 **Statistics** counts the one-answer, two-answer and true/false questions in each subject and chapter. It also lists any questions saved more than once.
@@ -79,7 +83,7 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
-Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=15` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=16` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
 
 ## Run it locally
 
