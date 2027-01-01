@@ -772,7 +772,7 @@ function questionList(questions, subject) {
   const rows = questions.map(questionRow);
   const list = el('ul', { class: 'items' }, ...rows.map(({ node }) => node));
   if (!chapters.length) {
-    return [el('p', { class: 'hint' }, 'To sort these into chapters, add chapters in the Subjects tab.'), list];
+    return [el('p', { class: 'hint' }, 'To sort these into chapters, add chapters in the Subjects tab.'), list, ...deleteAll(() => questions, () => '')];
   }
 
   const count = (id) => questions.filter(({ chapter }) => (names.has(chapter) ? chapter : '') === id).length;
@@ -822,7 +822,9 @@ function questionList(questions, subject) {
   }
   rows.forEach(({ box }) => box.addEventListener('change', update));
   update();
-  return [field('Show', filter), all, list, bar];
+  const [removeAll, removeProblem] = deleteAll(() => shown().map(({ item }) => item), () => (filter.value === 'all' ? '' : filter.value ? names.get(filter.value) : 'No chapter'));
+  filter.addEventListener('change', () => removeAll.refresh());
+  return [field('Show', filter), removeAll, removeProblem, all, list, bar];
 
   function questionRow(item) {
     const box = el('input', { type: 'checkbox' });
@@ -841,13 +843,56 @@ function questionList(questions, subject) {
   }
 }
 
+/**
+ * A button that deletes every question being shown, and a place for its
+ * errors. chapter gives the chapter being shown, or '' for the whole subject.
+ */
+function deleteAll(questions, chapter) {
+  const subject = questions()[0].subject;
+  const { label } = subjectOf(subject);
+  const problem = el('p', { class: 'bad', role: 'alert' });
+  const button = el('button', {
+    class: 'link danger', type: 'button',
+    onclick: async () => {
+      const going = questions();
+      const what = `${going.length} ${label} ${going.length === 1 ? 'question' : 'questions'}${chapter() ? ` in “${chapter()}”` : ''}`;
+      const typed = prompt(`This deletes ${what} for good. You can’t undo it.\n\nTo delete, type ${label}`);
+      if (typed === null) return;
+      if (typed.trim().toLowerCase() !== label.toLowerCase()) {
+        problem.textContent = `Nothing was deleted. To delete, type ${label} exactly.`;
+        return;
+      }
+      problem.textContent = '';
+      let gone = 0;
+      try {
+        await busy(button, `Deleting… 0 of ${going.length}`, () => backend.deleteQuestions(going, (done) => {
+          gone = done;
+          button.textContent = `Deleting… ${done} of ${going.length}`;
+        }));
+      } catch (error) {
+        problem.textContent = `${gone} deleted, ${going.length - gone} left. ${errorMessage(error)} Open Questions again to continue.`;
+        return;
+      }
+      if (button.isConnected) showQuestions(`${what} deleted.`);
+    },
+  });
+  button.refresh = () => {
+    const { length } = questions();
+    button.hidden = !length;
+    button.textContent = chapter() ? `Delete all ${length} in this list` : `Delete all ${length} ${label} questions`;
+    problem.textContent = '';
+  };
+  button.refresh();
+  return [button, problem];
+}
+
 function deleteButton(item, problem, done) {
   const button = el('button', {
     class: 'link danger', type: 'button',
     onclick: async () => {
       if (!confirm(`Delete this question?\n\n${briefText(item.question)}`)) return;
       try {
-        await busy(button, 'Deleting…', () => backend.deleteQuestion(item));
+        await busy(button, 'Deleting…', () => backend.deleteQuestions([item]));
         if (button.isConnected) done();
       } catch (error) {
         problem.textContent = errorMessage(error);
