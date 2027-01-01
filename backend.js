@@ -18,6 +18,7 @@ const backend = {
   cache: new Map(), // subject code → questions, to save repeat downloads
   pictures: new Map(), // picture id → its image, or null if it's missing, as a promise
   newest: null, // when the newest change in the cache was made; for teachers
+  bundled: null, // whether questions are in bundles, or null if that hasn't been checked; see useBundles
 
   async start() {
     if (!this.enabled) return;
@@ -167,6 +168,7 @@ const backend = {
     this.course = null;
     this.cache.clear();
     this.pictures.clear();
+    this.bundled = null;
   },
 
   /** Questions added by teachers for one subject, newest first. */
@@ -186,15 +188,17 @@ const backend = {
    * Questions deleted on another device stay until the page is reloaded.
    */
   async syncQuestions() {
+    await this.useBundles();
     const all = this.db.collection('questions');
     if (!this.cache.size) {
+      if (this.bundled) return; // useBundles has set newest
       const latest = await inTime(all.orderBy('updatedAt', 'desc').limit(1).get({ source: 'server' }));
       this.newest = latest.docs[0]?.data().updatedAt ?? null;
       return;
     }
     const found = await inTime((this.newest ? all.where('updatedAt', '>', this.newest) : all).get({ source: 'server' }));
     if (found.empty) return;
-    const changed = found.docs.map((doc) => ({ id: doc.id, ...doc.data() })).sort(newestFirst);
+    const changed = found.docs.map(fromDoc).sort(newestFirst);
     const ids = new Set(changed.map(({ id }) => id));
     for (const [subject, questions] of this.cache) {
       this.cache.set(subject, [
@@ -202,18 +206,58 @@ const backend = {
         ...questions.filter(({ id }) => !ids.has(id)),
       ]);
     }
-    this.newest = changed[0].updatedAt;
+    this.newest = latestTime(found.docs);
   },
 
   async loadQuestions(subject) {
     if (!this.cache.has(subject)) {
+      await this.useBundles();
       // Asking the server directly means being offline is an error, not an empty list.
-      const found = await inTime(this.db.collection('questions').where('subject', '==', subject).get({ source: 'server' }));
-      this.cache.set(subject, found.docs
-        .map((doc) => ({ id: doc.id, ...doc.data() }))
-        .sort(newestFirst));
+      const found = await inTime(this.db.collection(this.bundled ? 'bundles' : 'questions').where('subject', '==', subject).get({ source: 'server' }));
+      const questions = this.bundled
+        ? found.docs.flatMap((doc) => Object.entries(doc.data().questions).map(([id, text]) => ({ id, subject, ...JSON.parse(text) })))
+        : found.docs.map(fromDoc);
+      this.cache.set(subject, questions.sort(newestFirst));
     }
     return this.cache.get(subject);
+  },
+
+  /**
+   * Firebase counts every document it sends, so each subject's questions are
+   * also kept together in a few bundles. bundles/state exists once every
+   * question is in them. Until then, and while the rules in Firebase don't
+   * allow bundles, questions are downloaded one by one.
+   */
+  async useBundles() {
+    if (this.bundled !== null) return;
+    try {
+      const state = await inTime(this.db.doc('bundles/state').get({ source: 'server' }));
+      if (this.user.teacher) await this.fillBundles(state.data()?.updatedAt ?? null);
+      this.bundled = this.user.teacher || state.exists;
+    } catch (error) {
+      if (error.code !== 'permission-denied') throw error;
+      this.bundled = false;
+    }
+  },
+
+  /** Add the questions saved since a time, or all of them, that aren't in the bundles yet. */
+  async fillBundles(since) {
+    const all = this.db.collection('questions');
+    const found = await inTime((since ? all.where('updatedAt', '>', since) : all).get({ source: 'server' }));
+    this.newest = latestTime(found.docs) ?? since ?? new firebase.firestore.Timestamp(0, 0);
+    if (since && found.empty) return;
+    for (const [id, bundle] of bundlesOf(found.docs.map(fromDoc))) {
+      await inTime(this.db.doc(`bundles/${id}`).set(bundle, { merge: true }), 90);
+    }
+    await inTime(this.db.doc('bundles/state').set({ updatedAt: this.newest }));
+  },
+
+  /** Put the same changes in the bundles, as part of a batch. Removed questions come before added ones. */
+  addToBundles(batch, questions, removed = []) {
+    if (!this.bundled) return;
+    const bundles = bundlesOf(questions, removed);
+    for (const [id, bundle] of bundles) batch.set(this.db.doc(`bundles/${id}`), bundle, { merge: true });
+    batch.set(this.db.doc('bundles/state'), { updatedAt: now() });
   },
 
   /** Everyone who has signed up except teachers, newest first. */
@@ -305,6 +349,7 @@ const backend = {
    * image is only there for a new picture. before is the saved version of a question being changed.
    */
   async saveQuestions(questions) {
+    await this.useBundles();
     const batch = this.db.batch();
     for (const { id, subject, chapter = '', type, question, options, answers, explanation, picture = '', image, before } of questions) {
       batch.set(this.db.doc(`questions/${id}`), {
@@ -314,28 +359,34 @@ const backend = {
       else if (picture && before.subject !== subject) batch.update(this.db.doc(`pictures/${picture}`), { subject });
       if (before?.picture && before.picture !== picture) batch.delete(this.db.doc(`pictures/${before.picture}`));
     }
+    this.addToBundles(batch, questions, questions.flatMap(({ before, subject }) => (before && before.subject !== subject ? [before] : [])));
     await inTime(batch.commit(), 90); // pictures take a while on a slow connection
   },
 
-  async moveQuestions(ids, chapter) {
-    for (let i = 0; i < ids.length; i += 100) {
+  async moveQuestions(questions, chapter) {
+    await this.useBundles();
+    for (let i = 0; i < questions.length; i += 100) {
       const batch = this.db.batch();
-      for (const id of ids.slice(i, i + 100)) batch.update(this.db.doc(`questions/${id}`), { chapter, updatedAt: now() });
+      const part = questions.slice(i, i + 100);
+      for (const { id } of part) batch.update(this.db.doc(`questions/${id}`), { chapter, updatedAt: now() });
+      this.addToBundles(batch, part.map((question) => ({ ...question, chapter })));
       await inTime(batch.commit());
     }
   },
 
-  async deleteQuestion({ id, picture }) {
+  async deleteQuestion({ id, subject, picture }) {
+    await this.useBundles();
     const batch = this.db.batch();
     batch.delete(this.db.doc(`questions/${id}`));
     if (picture) batch.delete(this.db.doc(`pictures/${picture}`));
+    this.addToBundles(batch, [], [{ id, subject }]);
     try {
       await inTime(batch.commit());
     } catch (error) {
       this.cache.clear(); // it may still have been deleted
       throw error;
     }
-    for (const [subject, questions] of this.cache) this.cache.set(subject, questions.filter((item) => item.id !== id));
+    for (const [code, questions] of this.cache) this.cache.set(code, questions.filter((item) => item.id !== id));
   },
 
   /** Save a result if it beats this person's best. Returns whether it did. */
@@ -362,7 +413,37 @@ const backend = {
 };
 
 function newestFirst(a, b) {
-  return b.updatedAt.toMillis() - a.updatedAt.toMillis();
+  return b.at - a.at;
+}
+
+/** A question from its own document. at is when it was last changed, in milliseconds. */
+function fromDoc(doc) {
+  const { updatedAt, ...question } = doc.data();
+  return { id: doc.id, ...question, at: updatedAt.toMillis() };
+}
+
+/** When the newest of some documents was changed, or null if there are none. */
+function latestTime(docs) {
+  return docs.map((doc) => doc.data().updatedAt).reduce((a, b) => (a && a.valueOf() > b.valueOf() ? a : b), null);
+}
+
+/**
+ * Changes to make to bundles, as a map from bundle id to its contents. Each
+ * question is one piece of text in one of its subject's eight bundles, chosen
+ * by its id, so a change only sends the questions that changed.
+ */
+function bundlesOf(questions, removed = []) {
+  const bundles = new Map();
+  const put = (subject, id, value) => {
+    const bundle = `${subject}-${[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 8}`;
+    if (!bundles.has(bundle)) bundles.set(bundle, { subject, questions: {} });
+    bundles.get(bundle).questions[id] = value;
+  };
+  for (const { id, subject } of removed) put(subject, id, firebase.firestore.FieldValue.delete());
+  for (const { id, subject, chapter = '', type, question, options, answers, explanation, picture = '', at = Date.now() } of questions) {
+    put(subject, id, JSON.stringify({ chapter, type, question, options, answers, explanation, ...(picture ? { picture } : {}), at }));
+  }
+  return bundles;
 }
 
 function now() {

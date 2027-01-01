@@ -89,13 +89,14 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 - **Approval has limits.** A student could still share their password and take turns with a friend, but each switch means logging in again. The samples in `questions.json` are a public file. Teacher questions are only sent to approved students.
 - **Names are visible** to approved students in the same batch. Teachers also see emails. To remove a leaderboard entry, delete it in Firestore under `leaderboards → subject → batches → batch → entries`, or `leaderboards → subject → entries` for students without a batch.
 - **Sample questions fill gaps.** Full quizzes in FA1, MA1, FA2 and MA2 use the samples in `questions.json` until the subject has 10 teacher questions.
+- **Daily limit.** Firebase's free plan allows 50,000 downloaded documents a day. To stay well under it, the site also keeps each subject's questions together in eight `bundles`, so opening a subject counts about 12 downloads however many questions it has. The teacher panel fills them on its first visit and updates them with every change. Don't edit questions directly in Firebase, because the bundles won't match. If that happens, delete the whole `bundles` collection and open the teacher panel to fill it again.
 - **PDFs need real text.** Scans and photos can't be read. The PDF is read in the teacher's browser and isn't uploaded.
 
 ## Publish on GitHub Pages
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
-Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=19` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=20` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
 
 ## Run it locally
 
