@@ -47,6 +47,10 @@ While you add or edit a question, **Student preview** shows it as students will 
 
 The panel won't save a question that is already in the same subject, in any chapter. Two questions are the same if their wording and options match, ignoring capitals, spaces, closing punctuation and the order of the options. The same wording with different options is allowed, because exams often reuse phrases such as "Which of these is correct?".
 
+### Practise similar questions
+
+On the results page, **More like this** under any question starts a practice quiz of 3, 5 or 10 similar questions from the same chapter, or as many as there are. Questions that weren't in the last quiz come first. It compares the words in the questions, options and explanations, so clear explanations and sorted chapters give better matches. If a question isn't in a chapter, it looks through the whole subject. These quizzes don't count for the leaderboard.
+
 ### Use courses
 
 A course, such as ACCA, CA or CIMA, is a group of subjects. Open **Subjects**, then **Manage courses**, to add one and tick its subjects. Then choose a student's course when you approve them or change their access. They can only use the subjects in it, and the security rules enforce this.
@@ -83,7 +87,7 @@ If you change `firestore.rules`, publish the new version in Firebase **before** 
 
 In the repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`.
 
-Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=16` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
+Browsers keep files for about 10 minutes. When you change a `.js` file or `style.css`, raise the number in every `?v=17` in `index.html` and `teacher.html`, so an ordinary refresh loads the new version.
 
 ## Run it locally
 

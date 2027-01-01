@@ -258,7 +258,9 @@ function showHome(problem = '') {
  * A subject with a changed code is no longer the one the samples were written for.
  * Chapter quizzes and mocks take turns between the chapters, and never use samples.
  */
-async function pickQuestions({ code, label }, plan) {
+async function pickQuestions(subject, plan) {
+  const { code, label } = subject;
+  if (plan.like) return (await similarQuestions(subject, plan)).slice(0, plan.count);
   if (plan.chapters) {
     const added = await backend.questions(code);
     const piles = shuffle(plan.chapters).map((id) => shuffle(added.filter(({ chapter }) => chapter === id)));
@@ -272,6 +274,27 @@ async function pickQuestions({ code, label }, plan) {
   const picked = added.slice(0, QUESTIONS_PER_QUIZ);
   const gap = QUESTIONS_PER_QUIZ - picked.length;
   return shuffle([...picked, ...shuffle(label === code ? samples[code] ?? [] : []).slice(0, gap)]);
+}
+
+/** The chapter a question is in, or undefined if it isn't in one. */
+function chapterOf({ code }, { chapter }) {
+  return backend.subjects.find((subject) => subject.code === code)?.chapters.find(({ id }) => id === chapter);
+}
+
+/**
+ * Other questions from the same chapter, closest first. Ones from the quiz just
+ * taken go last. A question with no chapter is compared with its whole subject.
+ */
+async function similarQuestions(subject, { like, seen }) {
+  const { code, label } = subject;
+  const added = backend.enabled ? await backend.questions(code) : [];
+  const chapter = chapterOf(subject, like);
+  const pool = chapter
+    ? added.filter((question) => question.chapter === chapter.id)
+    : [...added, ...(label === code ? samples[code] ?? [] : [])];
+  const sorted = bySimilarity(like, pool.filter(({ question }) => question !== like.question));
+  const before = ({ question }) => seen.includes(question);
+  return [...sorted.filter((item) => !before(item)), ...sorted.filter(before)];
 }
 
 async function startQuiz(subject, plan) {
@@ -472,6 +495,36 @@ function optionList(question, choice) {
   return choice.map((i) => question.options[i]).join('; ');
 }
 
+/** An icon button that offers up to ten questions like this one. */
+function moreLikeThis(subject, question, seen) {
+  const choices = el('div', { class: 'more', role: 'status', hidden: true });
+  const button = el('button', {
+    class: 'link', type: 'button', 'aria-expanded': 'false',
+    onclick: async () => {
+      choices.hidden = !choices.hidden;
+      button.setAttribute('aria-expanded', String(!choices.hidden));
+      if (choices.hidden) return;
+      let found;
+      try {
+        found = (await similarQuestions(subject, { like: question, seen })).length;
+      } catch (error) {
+        choices.replaceChildren(el('p', { class: 'bad' }, errorMessage(error)));
+        return;
+      }
+      const place = chapterOf(subject, question)?.name ?? subject.label;
+      // [] marks it as practice even when the question has no chapter.
+      const plan = { title: `More like this: ${place}`, chapters: [], like: question, seen };
+      const sizes = [...new Set([3, 5, QUESTIONS_PER_QUIZ].map((size) => Math.min(size, found)))];
+      choices.replaceChildren(...(found ? [
+        el('p', { class: 'muted' }, `How many from ${place}?`),
+        el('div', { class: 'tabs' }, ...sizes.map((count) =>
+          el('button', { type: 'button', 'aria-label': `Practise ${questionCount(count)}`, onclick: () => startQuiz(subject, { ...plan, count }) }, String(count)))),
+      ] : [el('p', { class: 'muted' }, `${place} has no other questions yet.`)]));
+    },
+  }, el('span', { class: 'again', 'aria-hidden': 'true' }), 'More like this');
+  return [button, choices];
+}
+
 function showResults() {
   stopTimer();
   const { subject, plan, questions, results } = quiz;
@@ -479,6 +532,8 @@ function showResults() {
   const seconds = Math.min(600, Math.round(quiz.seconds));
   const missed = results.filter(({ right }) => !right);
   const score = results.length - missed.length;
+  const correct = results.filter(({ right }) => right);
+  const seen = questions.map(({ question }) => question);
   const saved = el('div', { role: 'status' });
 
   show(
@@ -489,7 +544,7 @@ function showResults() {
       el('span', {}, 'Final score')),
     el('p', { class: 'muted' }, missed.length
       ? `You got ${Math.round((score / questions.length) * 100)}%. Go over the ones you missed below.`
-      : 'Full marks. There’s nothing to review.'),
+      : 'Full marks. Well done!'),
     saved,
     el('div', { class: 'actions' },
       el('button', { class: 'primary', type: 'button', onclick: () => startQuiz(subject, plan) }, 'Try again'),
@@ -505,7 +560,17 @@ function showResults() {
             el('dd', { class: 'bad' }, choice === null ? 'Ran out of time' : optionList(question, choice)),
             el('dt', {}, 'Correct'),
             el('dd', { class: 'good' }, optionList(question, question.answers))),
-          el('p', {}, question.explanation)))),
+          el('p', {}, question.explanation),
+          ...moreLikeThis(subject, question, seen)))),
+    ] : []),
+    ...(correct.length ? [
+      el('details', { class: 'right', open: !missed.length },
+        el('summary', {}, `Right answers (${correct.length})`),
+        el('ol', { class: 'review' }, ...correct.map(({ question }) =>
+          el('li', {},
+            el('h3', {}, question.question),
+            el('p', { class: 'good' }, optionList(question, question.answers)),
+            ...moreLikeThis(subject, question, seen))))),
     ] : [])
   );
   if (ranked) saveScore();
